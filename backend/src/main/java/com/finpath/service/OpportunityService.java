@@ -11,11 +11,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
 public class OpportunityService {
+
+    private static final Pattern HOURS_PATTERN = Pattern.compile("\\d+");
 
     private final OpportunityRepository opportunityRepository;
     private final OpportunityCategoryRepository categoryRepository;
@@ -177,14 +181,7 @@ public class OpportunityService {
 
         // Time fit:
         if (profile != null && profile.getAvailableHoursPerWeek() != null) {
-            int availableHours = profile.getAvailableHoursPerWeek();
-            if (availableHours >= 15) {
-                score += 20;
-            } else if (availableHours >= 8) {
-                score += 14;
-            } else {
-                score += 8;
-            }
+            score += calculateTimeFitPoints(profile.getAvailableHoursPerWeek(), o.getTimeCommitment());
         } else {
             score += 12;
         }
@@ -209,6 +206,23 @@ public class OpportunityService {
         }
 
         return Math.min(99, Math.max(10, score));
+    }
+
+    private int calculateTimeFitPoints(int availableHours, String timeCommitment) {
+        if (timeCommitment != null && !timeCommitment.isBlank()) {
+            Matcher m = HOURS_PATTERN.matcher(timeCommitment);
+            if (m.find()) {
+                int minRequired = Integer.parseInt(m.group());
+                int maxRequired = m.find() ? Integer.parseInt(m.group()) : minRequired;
+                if (availableHours >= maxRequired) return 20;
+                if (availableHours >= minRequired) return 15;
+                if (availableHours * 2 >= minRequired) return 10;
+                return 4;
+            }
+        }
+        if (availableHours >= 15) return 20;
+        if (availableHours >= 8) return 14;
+        return 8;
     }
 
     public OpportunityDto mapToDto(Opportunity o, Set<Long> savedIds, UserProfile profile, FinancialProfile finProfile) {

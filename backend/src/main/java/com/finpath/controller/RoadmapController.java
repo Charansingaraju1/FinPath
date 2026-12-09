@@ -63,6 +63,25 @@ public class RoadmapController {
         return ResponseEntity.ok(ApiResponse.ok("Custom task added to roadmap", created));
     }
 
+    @PutMapping("/tasks/{taskId}")
+    public ResponseEntity<ApiResponse<RoadmapTaskDto>> updateTask(
+            @PathVariable Long taskId,
+            @Valid @RequestBody CreateTaskRequest request,
+            Authentication auth) {
+        User user = authService.getUserByEmail(auth.getName());
+        RoadmapTaskDto updated = roadmapService.updateTask(taskId, user.getId(), request);
+        return ResponseEntity.ok(ApiResponse.ok("Task updated successfully", updated));
+    }
+
+    @DeleteMapping("/tasks/{taskId}")
+    public ResponseEntity<ApiResponse<Void>> deleteTask(
+            @PathVariable Long taskId,
+            Authentication auth) {
+        User user = authService.getUserByEmail(auth.getName());
+        roadmapService.deleteTask(taskId, user.getId());
+        return ResponseEntity.ok(ApiResponse.ok("Task deleted successfully", null));
+    }
+
     @GetMapping("/daily-actions")
     public ResponseEntity<ApiResponse<List<DailyActionDto>>> getDailyActions(Authentication auth) {
         User user = authService.getUserByEmail(auth.getName());

@@ -1,6 +1,7 @@
 import {
   User,
   UserProfile,
+  UserSettings,
   FinancialProfile,
   FinancialGoal,
   FinancialOverview,
@@ -62,10 +63,18 @@ class ApiService {
       window.dispatchEvent(new Event('finpath_auth_expired'));
     }
 
-    const data = await response.json();
+    const rawText = await response.text();
+    let data: Record<string, unknown> = {};
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = { message: rawText };
+      }
+    }
 
     if (!response.ok || (data.success === false && !data.data)) {
-      throw new Error(data.message || `Request failed with status ${response.status}`);
+      throw new Error((data.message as string) || `Request failed with status ${response.status}`);
     }
 
     return (data.data !== undefined ? data.data : data) as T;
@@ -270,6 +279,17 @@ class ApiService {
     });
   }
 
+  async updateRoadmapTask(taskId: number, task: Partial<RoadmapTask>): Promise<RoadmapTask> {
+    return this.request<RoadmapTask>(`/roadmaps/tasks/${taskId}`, {
+      method: 'PUT',
+      body: JSON.stringify(task),
+    });
+  }
+
+  async deleteRoadmapTask(taskId: number): Promise<void> {
+    return this.request<void>(`/roadmaps/tasks/${taskId}`, { method: 'DELETE' });
+  }
+
   async getDailyActions(): Promise<DailyAction[]> {
     return this.request<DailyAction[]>('/roadmaps/daily-actions');
   }
@@ -307,6 +327,9 @@ class ApiService {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
     const res = await fetch(`${API_BASE}/transactions/export`, { headers });
+    if (!res.ok) {
+      throw new Error(`Failed to export CSV (status ${res.status})`);
+    }
     const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -321,6 +344,20 @@ class ApiService {
   // Progress Reports
   async getProgressReport(): Promise<ProgressReport> {
     return this.request<ProgressReport>('/progress');
+  }
+
+  // Settings
+  async getSettings(): Promise<UserSettings> {
+    return this.request<UserSettings>('/settings');
+  }
+
+  async updateSettings(params: { theme?: string; emailNotifications?: boolean; privacyMode?: boolean }): Promise<UserSettings> {
+    const query = new URLSearchParams();
+    if (params.theme !== undefined) query.set('theme', params.theme);
+    if (params.emailNotifications !== undefined) query.set('emailNotifications', String(params.emailNotifications));
+    if (params.privacyMode !== undefined) query.set('privacyMode', String(params.privacyMode));
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return this.request<UserSettings>(`/settings${qs}`, { method: 'PUT' });
   }
 
   // Settings
@@ -370,6 +407,13 @@ class ApiService {
 
   async toggleOpportunityApproval(id: number): Promise<Opportunity> {
     return this.request<Opportunity>(`/admin/opportunities/${id}/approval`, { method: 'PATCH' });
+  }
+
+  async createCategoryAdmin(params: { name: string; slug: string; description?: string; icon?: string }): Promise<OpportunityCategory> {
+    const query = new URLSearchParams({ name: params.name, slug: params.slug });
+    if (params.description) query.set('description', params.description);
+    if (params.icon) query.set('icon', params.icon);
+    return this.request<OpportunityCategory>(`/admin/categories?${query.toString()}`, { method: 'POST' });
   }
 }
 

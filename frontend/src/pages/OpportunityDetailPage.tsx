@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Opportunity, ValidationWorkspace } from '../types';
 import { formatCurrency } from '../utils/formatters';
 import { Modal } from '../components/common/Modal';
@@ -10,19 +11,24 @@ import {
   Plus,
   Save,
   Calculator,
-  Layers
+  Layers,
+  AlertCircle
 } from 'lucide-react';
 
 export const OpportunityDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const opportunityId = Number(id);
   const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
   const [workspace, setWorkspace] = useState<ValidationWorkspace | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [generatingRoadmap, setGeneratingRoadmap] = useState(false);
 
   // Add Interview Note Modal
   const [noteModalOpen, setNoteModalOpen] = useState(false);
@@ -38,43 +44,44 @@ export const OpportunityDetailPage: React.FC = () => {
   const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
 
   useEffect(() => {
-    let ignore = false;
     const loadData = async () => {
+      if (!opportunityId || Number.isNaN(opportunityId)) {
+        setLoadError('Invalid opportunity identifier.');
+        setLoading(false);
+        return;
+      }
       try {
         setLoading(true);
-        const [opp, val] = await Promise.all([
-          api.getOpportunity(opportunityId),
-          api.getValidation(opportunityId),
-        ]);
-        if (!ignore) {
-          setOpportunity(opp);
+        setLoadError(null);
+        const opp = await api.getOpportunity(opportunityId);
+        setOpportunity(opp);
+        if (isAuthenticated) {
+          const val = await api.getValidation(opportunityId);
           setWorkspace(val);
+        } else {
+          setWorkspace(null);
         }
       } catch (err) {
-        console.error('Error loading opportunity validation workspace:', err);
+        setLoadError(err instanceof Error ? err.message : 'Unable to load this opportunity.');
       } finally {
-        if (!ignore) {
-          setLoading(false);
-        }
+        setLoading(false);
       }
     };
 
-    if (opportunityId) loadData();
-    return () => {
-      ignore = true;
-    };
-  }, [opportunityId]);
+    loadData();
+  }, [opportunityId, isAuthenticated]);
 
   const handleSaveWorkspace = async () => {
     if (!workspace) return;
     try {
       setSaving(true);
+      setActionError(null);
       const updated = await api.updateValidation(opportunityId, workspace);
       setWorkspace(updated);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err) {
-      console.error('Error saving validation workspace:', err);
+      setActionError(err instanceof Error ? err.message : 'Failed to save validation workspace.');
     } finally {
       setSaving(false);
     }
@@ -84,6 +91,7 @@ export const OpportunityDetailPage: React.FC = () => {
     e.preventDefault();
     if (!workspace) return;
     try {
+      setActionError(null);
       await api.addInterviewNote(workspace.id, {
         intervieweeName,
         customerType,
@@ -93,7 +101,6 @@ export const OpportunityDetailPage: React.FC = () => {
         interviewDate,
       });
 
-      // Refresh workspace to update counts
       const updated = await api.getValidation(opportunityId);
       setWorkspace(updated);
       setNoteModalOpen(false);
@@ -102,7 +109,7 @@ export const OpportunityDetailPage: React.FC = () => {
       setInterviewNotes('');
       setWillingnessToPay(0);
     } catch (err) {
-      console.error('Error adding interview note:', err);
+      setActionError(err instanceof Error ? err.message : 'Failed to save customer interview record.');
     }
   };
 
@@ -110,10 +117,11 @@ export const OpportunityDetailPage: React.FC = () => {
     if (!opportunity) return;
     try {
       setAiLoading(true);
+      setActionError(null);
       const res = await api.aiInterviewQuestions(opportunity.title, opportunity.targetCustomer);
       setAiSuggestions(res.questions);
     } catch (err) {
-      console.error('Error generating AI interview questions:', err);
+      setActionError(err instanceof Error ? err.message : 'Unable to generate discovery prompts.');
     } finally {
       setAiLoading(false);
     }
@@ -121,22 +129,132 @@ export const OpportunityDetailPage: React.FC = () => {
 
   const handleCreateRoadmapForThis = async () => {
     try {
+      setGeneratingRoadmap(true);
+      setActionError(null);
       await api.generateRoadmap({
         opportunityId,
         durationMonths: 6,
       });
       navigate('/roadmap');
     } catch (err) {
-      console.error('Error generating roadmap:', err);
+      setActionError(err instanceof Error ? err.message : 'Unable to generate roadmap for this opportunity.');
+    } finally {
+      setGeneratingRoadmap(false);
     }
   };
 
-  if (loading || !opportunity || !workspace) {
+  if (loading) {
     return (
       <div className="min-h-screen py-20 px-4 max-w-7xl mx-auto flex items-center justify-center">
         <div className="flex flex-col items-center gap-2">
           <div className="w-8 h-8 border-3 border-[#C74634] border-t-transparent rounded-full animate-spin" />
           <p className="text-xs text-[#79675E]">Loading validation workspace...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError || !opportunity) {
+    return (
+      <div className="min-h-screen py-16 px-4 max-w-2xl mx-auto text-center space-y-4">
+        <div className="bg-[#FFF9F1] rounded-3xl p-8 border border-[#E5D8CB] shadow-soft space-y-4">
+          <AlertCircle className="w-10 h-10 text-[#C74634] mx-auto" />
+          <h1 className="font-display text-2xl font-bold text-[#49362E]">Opportunity Unavailable</h1>
+          <p className="text-xs text-[#79675E]">{loadError || 'We could not find this opportunity.'}</p>
+          <Link
+            to="/opportunities"
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-[#C74634] hover:bg-[#9E3529]"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Opportunities
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated || !workspace) {
+    return (
+      <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto text-left space-y-6">
+        <Link
+          to="/opportunities"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#79675E] hover:text-[#C74634]"
+        >
+          <ArrowLeft className="w-4 h-4" /> Back to Opportunities
+        </Link>
+
+        <div className="bg-[#FFF9F1] rounded-3xl p-6 sm:p-8 border border-[#E5D8CB] shadow-soft space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold tracking-wider uppercase text-[#C74634]">
+              {opportunity.categoryName || 'Opportunity Brief'}
+            </span>
+            <span className="text-xs font-bold text-[#356B4B] bg-[#DCE8DE] px-3 py-1 rounded-full">
+              Base Fit Score: {opportunity.baseFitScore} / 100
+            </span>
+          </div>
+
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#49362E]">{opportunity.title}</h1>
+          <p className="text-sm text-[#79675E] leading-relaxed">{opportunity.description}</p>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-2xl bg-white border border-[#E5D8CB] text-xs">
+            <div>
+              <span className="font-bold text-[#79675E] block">Target Customer:</span>
+              <span className="text-[#49362E] font-medium">{opportunity.targetCustomer}</span>
+            </div>
+            <div>
+              <span className="font-bold text-[#79675E] block">Startup Cost Range:</span>
+              <span className="text-[#49362E] font-medium">
+                {formatCurrency(opportunity.initialCostMin)} - {formatCurrency(opportunity.initialCostMax)}
+              </span>
+            </div>
+            <div>
+              <span className="font-bold text-[#79675E] block">Required Skills:</span>
+              <span className="text-[#49362E] font-medium">{opportunity.requiredSkills}</span>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-white border border-[#E5D8CB] space-y-2 text-xs">
+            <div>
+              <span className="font-bold text-[#49362E]">Potential Solution: </span>
+              <span className="text-[#79675E]">{opportunity.potentialSolution}</span>
+            </div>
+            {opportunity.pricingModel && (
+              <div>
+                <span className="font-bold text-[#49362E]">Possible Pricing Model: </span>
+                <span className="text-[#79675E]">{opportunity.pricingModel}</span>
+              </div>
+            )}
+            {opportunity.competitionNotes && (
+              <div>
+                <span className="font-bold text-[#49362E]">Competition Notes: </span>
+                <span className="text-[#79675E]">{opportunity.competitionNotes}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="bg-[#F6E9D8] rounded-3xl p-6 sm:p-8 border border-[#E7BFA9] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="font-display text-xl font-bold text-[#49362E]">
+              Unlock Your Private Validation Workspace
+            </h2>
+            <p className="text-xs text-[#79675E] max-w-xl">
+              Sign in or create a free FinPath account to record customer interviews, test willingness-to-pay evidence, generate discovery questions, and launch a 6-month roadmap.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <Link
+              to="/login"
+              className="px-4 py-2 rounded-full text-xs font-semibold text-[#49362E] bg-white border border-[#E5D8CB] hover:border-[#C74634]"
+            >
+              Log In
+            </Link>
+            <Link
+              to="/register"
+              className="px-5 py-2 rounded-full text-xs font-semibold text-white bg-[#C74634] hover:bg-[#9E3529]"
+            >
+              Get Started
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -179,6 +297,15 @@ export const OpportunityDetailPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {actionError && (
+        <div className="p-3.5 rounded-2xl bg-[#F4E2D9] border border-[#C74634]/40 text-xs font-medium text-[#9E3529] flex items-center justify-between gap-2">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="font-bold hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Opportunity Overview Header Card */}
       <div className="bg-[#FFF9F1] rounded-3xl p-6 sm:p-8 border border-[#E5D8CB] shadow-soft space-y-4">
@@ -298,6 +425,33 @@ export const OpportunityDetailPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
+                Estimated Solution Cost (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="500"
+                value={workspace.estimatedSolutionCost ?? 0}
+                onChange={(e) => setWorkspace({ ...workspace, estimatedSolutionCost: Number(e.target.value) })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E] focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
+                Validation Notes
+              </label>
+              <textarea
+                rows={2}
+                value={workspace.validationNotes || ''}
+                onChange={(e) => setWorkspace({ ...workspace, validationNotes: e.target.value })}
+                placeholder="Key market assumptions, caveats, and summary observations..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E] focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
                 Next Validation Experiment
               </label>
               <input
@@ -327,11 +481,12 @@ export const OpportunityDetailPage: React.FC = () => {
 
             <button
               onClick={handleCreateRoadmapForThis}
-              className="p-5 rounded-2xl bg-[#FFF9F1] border border-[#E5D8CB] hover:border-[#C74634] transition-colors flex items-center justify-between group shadow-soft text-left"
+              disabled={generatingRoadmap}
+              className="p-5 rounded-2xl bg-[#FFF9F1] border border-[#E5D8CB] hover:border-[#C74634] disabled:opacity-60 transition-colors flex items-center justify-between group shadow-soft text-left"
             >
               <div>
                 <div className="font-display font-bold text-base text-[#49362E] group-hover:text-[#C74634]">
-                  Generate Roadmap
+                  {generatingRoadmap ? 'Generating Plan...' : 'Generate Roadmap'}
                 </div>
                 <div className="text-xs text-[#79675E] mt-0.5">Build 6-month plan for this</div>
               </div>

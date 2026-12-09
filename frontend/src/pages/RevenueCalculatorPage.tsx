@@ -4,52 +4,79 @@ import { ScenarioComparison } from '../types';
 import { formatCurrency } from '../utils/formatters';
 import {
   Calculator,
-  Sparkles,
+  AlertCircle,
   Sliders,
-  ShieldAlert
+  ShieldAlert,
+  Sparkles,
+  RotateCcw
 } from 'lucide-react';
+
+const CALCULATOR_DEFAULTS = {
+  price: 15000,
+  customers: 10,
+  variableCost: 1500,
+  fixedExpenses: 5000,
+  setupCosts: 25000,
+  cac: 1000,
+  conversionRate: 0.05,
+};
 
 export const RevenueCalculatorPage: React.FC = () => {
   // Inputs calibrated in INR
-  const [price, setPrice] = useState<number>(15000);
-  const [customers, setCustomers] = useState<number>(10);
-  const [variableCost, setVariableCost] = useState<number>(1500);
-  const [fixedExpenses, setFixedExpenses] = useState<number>(5000);
-  const [setupCosts, setSetupCosts] = useState<number>(25000);
-  const [cac, setCac] = useState<number>(1000);
-  const [conversionRate, setConversionRate] = useState<number>(0.05);
+  const [price, setPrice] = useState<number>(CALCULATOR_DEFAULTS.price);
+  const [customers, setCustomers] = useState<number>(CALCULATOR_DEFAULTS.customers);
+  const [variableCost, setVariableCost] = useState<number>(CALCULATOR_DEFAULTS.variableCost);
+  const [fixedExpenses, setFixedExpenses] = useState<number>(CALCULATOR_DEFAULTS.fixedExpenses);
+  const [setupCosts, setSetupCosts] = useState<number>(CALCULATOR_DEFAULTS.setupCosts);
+  const [cac, setCac] = useState<number>(CALCULATOR_DEFAULTS.cac);
+  const [conversionRate, setConversionRate] = useState<number>(CALCULATOR_DEFAULTS.conversionRate);
 
   const [comparison, setComparison] = useState<ScenarioComparison | null>(null);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleReset = () => {
+    setPrice(CALCULATOR_DEFAULTS.price);
+    setCustomers(CALCULATOR_DEFAULTS.customers);
+    setVariableCost(CALCULATOR_DEFAULTS.variableCost);
+    setFixedExpenses(CALCULATOR_DEFAULTS.fixedExpenses);
+    setSetupCosts(CALCULATOR_DEFAULTS.setupCosts);
+    setCac(CALCULATOR_DEFAULTS.cac);
+    setConversionRate(CALCULATOR_DEFAULTS.conversionRate);
+  };
 
   useEffect(() => {
-    let ignore = false;
-    const recalculate = async () => {
-      setLoading(true);
+    let cancelled = false;
+    const runCalc = async () => {
       try {
+        setLoading(true);
+        setErrorMsg(null);
         const res = await api.calculateRevenueScenarios({
-          pricePerCustomer: price,
-          expectedCustomers: customers,
-          variableCostPerCustomer: variableCost,
-          monthlyFixedExpenses: fixedExpenses,
-          initialSetupCosts: setupCosts,
-          customerAcquisitionCost: cac,
+          pricePerCustomer: Math.max(0, price),
+          expectedCustomers: Math.max(0, customers),
+          variableCostPerCustomer: Math.max(0, variableCost),
+          monthlyFixedExpenses: Math.max(0, fixedExpenses),
+          initialSetupCosts: Math.max(0, setupCosts),
+          customerAcquisitionCost: Math.max(0, cac),
           conversionRate,
         });
-        if (!ignore) {
+        if (!cancelled) {
           setComparison(res);
         }
       } catch (err) {
-        console.error('Error calculating scenarios:', err);
+        if (!cancelled) {
+          setErrorMsg(err instanceof Error ? err.message : 'Unable to calculate revenue scenarios.');
+        }
       } finally {
-        if (!ignore) {
+        if (!cancelled) {
           setLoading(false);
         }
       }
     };
-    recalculate();
+
+    runCalc();
     return () => {
-      ignore = true;
+      cancelled = true;
     };
   }, [price, customers, variableCost, fixedExpenses, setupCosts, cac, conversionRate]);
 
@@ -60,7 +87,6 @@ export const RevenueCalculatorPage: React.FC = () => {
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F4E2D9] text-xs font-semibold text-[#9E3529] mb-2">
           <Calculator className="w-3.5 h-3.5" />
           FEASIBILITY & UNIT ECONOMICS
-          {loading && <span className="ml-1 text-[10px] animate-pulse font-normal">(calculating...)</span>}
         </div>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#49362E]">
           Revenue & Feasibility Calculator
@@ -73,23 +99,40 @@ export const RevenueCalculatorPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left Column: Editable Sliders & Inputs */}
         <div className="lg:col-span-5 bg-[#FFF9F1] rounded-3xl p-6 sm:p-7 border border-[#E5D8CB] shadow-soft space-y-5">
-          <h2 className="font-display text-xl font-bold text-[#49362E] flex items-center gap-2">
-            <Sliders className="w-5 h-5 text-[#C74634]" />
-            Model Assumptions
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-xl font-bold text-[#49362E] flex items-center gap-2">
+              <Sliders className="w-5 h-5 text-[#C74634]" />
+              Model Assumptions
+            </h2>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#79675E] hover:text-[#C74634] px-2.5 py-1 rounded-full bg-white border border-[#E5D8CB]"
+            >
+              <RotateCcw className="w-3 h-3" /> Reset
+            </button>
+          </div>
 
           {/* 1. Price */}
           <div>
-            <div className="flex justify-between text-xs font-bold text-[#49362E] mb-1">
+            <div className="flex justify-between items-center text-xs font-bold text-[#49362E] mb-1">
               <span>Price Per Customer / Deliverable</span>
-              <span className="text-[#C74634] text-sm">{formatCurrency(price)}</span>
+              <input
+                type="number"
+                min="0"
+                step="500"
+                aria-label="Price per customer"
+                value={price}
+                onChange={(e) => setPrice(Math.max(0, Number(e.target.value)))}
+                className="w-24 text-right px-2 py-0.5 rounded-lg border border-[#E5D8CB] bg-white text-[#C74634] font-bold text-xs"
+              />
             </div>
             <input
               type="range"
-              min="1000"
+              min="500"
               max="100000"
               step="500"
-              value={price}
+              value={Math.min(100000, Math.max(500, price))}
               onChange={(e) => setPrice(Number(e.target.value))}
               className="w-full accent-[#C74634] cursor-pointer"
             />
@@ -97,16 +140,24 @@ export const RevenueCalculatorPage: React.FC = () => {
 
           {/* 2. Expected Customers */}
           <div>
-            <div className="flex justify-between text-xs font-bold text-[#49362E] mb-1">
+            <div className="flex justify-between items-center text-xs font-bold text-[#49362E] mb-1">
               <span>Expected Customers / Month</span>
-              <span className="text-[#C74634] text-sm">{customers} clients</span>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                aria-label="Expected customers"
+                value={customers}
+                onChange={(e) => setCustomers(Math.max(0, Number(e.target.value)))}
+                className="w-20 text-right px-2 py-0.5 rounded-lg border border-[#E5D8CB] bg-white text-[#C74634] font-bold text-xs"
+              />
             </div>
             <input
               type="range"
-              min="1"
+              min="0"
               max="50"
               step="1"
-              value={customers}
+              value={Math.min(50, Math.max(0, customers))}
               onChange={(e) => setCustomers(Number(e.target.value))}
               className="w-full accent-[#C74634] cursor-pointer"
             />
@@ -203,7 +254,14 @@ export const RevenueCalculatorPage: React.FC = () => {
         </div>
 
         {/* Right Column: Scenario Comparison Cards & Key Insights */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className={`lg:col-span-7 space-y-6 ${loading ? 'opacity-70 transition-opacity' : ''}`}>
+          {errorMsg && (
+            <div className="p-3.5 rounded-2xl bg-[#F4E2D9] border border-[#C74634]/40 text-xs font-medium text-[#9E3529] flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
           {comparison && (
             <>
               {/* 3 Comparative Scenario Cards */}

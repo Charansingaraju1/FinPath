@@ -1,88 +1,71 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../services/api';
 import { Roadmap, RoadmapTask, DailyAction } from '../types';
 import { Modal } from '../components/common/Modal';
+import { formatCurrency } from '../utils/formatters';
 import {
   Layers,
   Plus,
   Calendar,
   Sparkles,
-  Check
+  Check,
+  AlertCircle,
+  Pencil,
+  Trash2
 } from 'lucide-react';
 
 export const RoadmapPage: React.FC = () => {
   const [roadmap, setRoadmap] = useState<Roadmap | null>(null);
   const [dailyActions, setDailyActions] = useState<DailyAction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Switcher for plan duration
   const [duration, setDuration] = useState<number>(6);
 
-  // Add custom task modal
+  // Add / Edit custom task modal
   const [customTaskModalOpen, setCustomTaskModalOpen] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState<number | null>(null);
   const [taskTitle, setTaskTitle] = useState('');
   const [taskDesc, setTaskDesc] = useState('');
   const [taskStage, setTaskStage] = useState('1. Understand the Customer');
   const [taskHours, setTaskHours] = useState<number>(3);
+  const [taskCost, setTaskCost] = useState<number>(0);
   const [taskPriority, setTaskPriority] = useState('MEDIUM');
+  const [savingTask, setSavingTask] = useState(false);
+  const [deletingTaskId, setDeletingTaskId] = useState<number | null>(null);
 
-  const loadRoadmap = async (targetDuration?: number) => {
+  const loadRoadmap = useCallback(async () => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const [rData, actions] = await Promise.all([
         api.getActiveRoadmap(),
         api.getDailyActions(),
       ]);
 
-      if (!rData && targetDuration) {
-        // Generate new if none
-        const generated = await api.generateRoadmap({ durationMonths: targetDuration });
-        setRoadmap(generated);
-        setDuration(generated.durationMonths);
-      } else if (rData) {
+      if (rData) {
         setRoadmap(rData);
         setDuration(rData.durationMonths);
+      } else {
+        setRoadmap(null);
       }
-      setDailyActions(actions);
+      setDailyActions(actions || []);
     } catch (err) {
-      console.error('Error loading roadmap:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load execution roadmap.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    let ignore = false;
-    const fetchRoadmap = async () => {
-      try {
-        const [rData, actions] = await Promise.all([
-          api.getActiveRoadmap(),
-          api.getDailyActions(),
-        ]);
-        if (!ignore) {
-          if (rData) {
-            setRoadmap(rData);
-            setDuration(rData.durationMonths);
-          }
-          setDailyActions(actions);
-        }
-      } catch (err) {
-        console.error('Error loading roadmap:', err);
-      } finally {
-        if (!ignore) {
-          setLoading(false);
-        }
-      }
-    };
-    fetchRoadmap();
-    return () => {
-      ignore = true;
-    };
-  }, []);
+    loadRoadmap();
+  }, [loadRoadmap]);
 
   const handleGenerateDuration = async (months: number) => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const newRoadmap = await api.generateRoadmap({
         goalId: roadmap?.goalId,
         opportunityId: roadmap?.opportunityId,
@@ -91,9 +74,9 @@ export const RoadmapPage: React.FC = () => {
       setRoadmap(newRoadmap);
       setDuration(months);
       const actions = await api.getDailyActions();
-      setDailyActions(actions);
+      setDailyActions(actions || []);
     } catch (err) {
-      console.error('Error generating new roadmap duration:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Error generating roadmap.');
     } finally {
       setLoading(false);
     }
@@ -101,33 +84,79 @@ export const RoadmapPage: React.FC = () => {
 
   const handleToggleTask = async (taskId: number) => {
     try {
+      setErrorMsg(null);
       await api.toggleRoadmapTask(taskId);
-      const updated = await api.getActiveRoadmap();
+      const [updated, actions] = await Promise.all([
+        api.getActiveRoadmap(),
+        api.getDailyActions(),
+      ]);
       setRoadmap(updated);
-      const actions = await api.getDailyActions();
-      setDailyActions(actions);
+      setDailyActions(actions || []);
     } catch (err) {
-      console.error('Error toggling task:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update task completion.');
     }
   };
 
-  const handleAddCustomTask = async (e: React.FormEvent) => {
+  const openAddTaskModal = () => {
+    setEditingTaskId(null);
+    setTaskTitle('');
+    setTaskDesc('');
+    setTaskStage('1. Understand the Customer');
+    setTaskHours(3);
+    setTaskCost(0);
+    setTaskPriority('MEDIUM');
+    setCustomTaskModalOpen(true);
+  };
+
+  const openEditTaskModal = (task: RoadmapTask) => {
+    setEditingTaskId(task.id);
+    setTaskTitle(task.title);
+    setTaskDesc(task.description || '');
+    setTaskStage(task.stage || '1. Understand the Customer');
+    setTaskHours(task.estimatedHours || 2);
+    setTaskCost(task.estimatedCost || 0);
+    setTaskPriority(task.priority || 'MEDIUM');
+    setCustomTaskModalOpen(true);
+  };
+
+  const handleSaveTaskModal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!roadmap) return;
     try {
-      await api.addCustomTask(roadmap.id, {
-        title: taskTitle,
-        description: taskDesc,
+      setSavingTask(true);
+      setErrorMsg(null);
+      const payload: Partial<RoadmapTask> = {
+        title: taskTitle.trim(),
+        description: taskDesc.trim(),
         stage: taskStage,
         estimatedHours: taskHours,
+        estimatedCost: taskCost,
         priority: taskPriority,
-      });
+      };
+      if (editingTaskId !== null) {
+        await api.updateRoadmapTask(editingTaskId, payload);
+      } else {
+        await api.addCustomTask(roadmap.id, payload);
+      }
       setCustomTaskModalOpen(false);
-      setTaskTitle('');
-      setTaskDesc('');
-      loadRoadmap(duration);
+      setEditingTaskId(null);
+      await loadRoadmap();
     } catch (err) {
-      console.error('Error adding custom task:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Error saving roadmap task.');
+    } finally {
+      setSavingTask(false);
+    }
+  };
+
+  const handleConfirmDeleteTask = async () => {
+    if (deletingTaskId === null) return;
+    try {
+      setErrorMsg(null);
+      await api.deleteRoadmapTask(deletingTaskId);
+      setDeletingTaskId(null);
+      await loadRoadmap();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Error deleting roadmap task.');
     }
   };
 
@@ -185,6 +214,43 @@ export const RoadmapPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Error Banner */}
+      {errorMsg && (
+        <div className="p-3.5 rounded-2xl bg-[#F4E2D9] border border-[#C74634]/40 text-xs font-medium text-[#9E3529] flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {errorMsg}
+          </span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="font-bold hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {!roadmap ? (
+        <div className="bg-[#FFF9F1] rounded-3xl p-8 sm:p-12 border border-[#E5D8CB] shadow-soft text-center space-y-4">
+          <Layers className="w-10 h-10 text-[#C74634] mx-auto" />
+          <h2 className="font-display text-2xl font-bold text-[#49362E]">
+            No Active Execution Roadmap Yet
+          </h2>
+          <p className="text-xs sm:text-sm text-[#79675E] max-w-md mx-auto">
+            Choose a 3-, 6-, or 12-month planning horizon below to generate practical milestones tailored to your financial target and available weekly hours.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            {[3, 6, 12].map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => handleGenerateDuration(m)}
+                className="px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-[#C74634] hover:bg-[#9E3529] shadow-xs"
+              >
+                Generate {m}-Month Plan
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Progress & Focus Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Overall Completion Card */}
@@ -209,7 +275,7 @@ export const RoadmapPage: React.FC = () => {
           </div>
 
           <button
-            onClick={() => setCustomTaskModalOpen(true)}
+            onClick={openAddTaskModal}
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-full font-semibold text-xs text-white bg-[#C74634] hover:bg-[#9E3529] shadow-2xs transition-colors"
           >
             <Plus className="w-4 h-4" /> Add Custom Task
@@ -328,11 +394,35 @@ export const RoadmapPage: React.FC = () => {
                           <span className="px-2 py-0.5 rounded-full font-semibold bg-[#F4E2D9] text-[#9E3529]">
                             {task.priority}
                           </span>
+                          {task.estimatedHours > 0 && (
+                            <span className="text-[#79675E]">{task.estimatedHours} hrs</span>
+                          )}
+                          {task.estimatedCost > 0 && (
+                            <span className="text-[#49362E] font-semibold">
+                              {formatCurrency(task.estimatedCost)}
+                            </span>
+                          )}
                           {task.dueDate && (
                             <span className="text-[#79675E] flex items-center gap-1">
                               <Calendar className="w-3 h-3" /> {task.dueDate}
                             </span>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => openEditTaskModal(task)}
+                            className="p-1 text-[#79675E] hover:text-[#49362E]"
+                            aria-label="Edit task"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingTaskId(task.id)}
+                            className="p-1 text-[#79675E] hover:text-[#9E3529]"
+                            aria-label="Delete task"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
 
@@ -351,17 +441,19 @@ export const RoadmapPage: React.FC = () => {
           );
         })}
       </div>
+        </>
+      )}
 
       {/* ============================================================ */}
-      {/* ADD CUSTOM TASK MODAL                                        */}
+      {/* ADD / EDIT TASK MODAL                                        */}
       {/* ============================================================ */}
       <Modal
         isOpen={customTaskModalOpen}
         onClose={() => setCustomTaskModalOpen(false)}
-        title="Add Custom Roadmap Task"
+        title={editingTaskId !== null ? 'Edit Roadmap Task' : 'Add Custom Roadmap Task'}
         maxWidth="md"
       >
-        <form onSubmit={handleAddCustomTask} className="space-y-4 text-left">
+        <form onSubmit={handleSaveTaskModal} className="space-y-4 text-left">
           <div>
             <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
               Task Title
@@ -389,7 +481,7 @@ export const RoadmapPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
                 Stage
@@ -423,7 +515,9 @@ export const RoadmapPage: React.FC = () => {
                 className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
               />
             </div>
+          </div>
 
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
                 Priority
@@ -433,10 +527,23 @@ export const RoadmapPage: React.FC = () => {
                 onChange={(e) => setTaskPriority(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
               >
-                <option value="HIGH">High Priority</option>
-                <option value="MEDIUM">Medium Priority</option>
-                <option value="LOW">Low Priority</option>
+                <option value="HIGH">High</option>
+                <option value="MEDIUM">Medium</option>
+                <option value="LOW">Low</option>
               </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                Est. Cost (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="100"
+                value={taskCost}
+                onChange={(e) => setTaskCost(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              />
             </div>
           </div>
 
@@ -450,12 +557,43 @@ export const RoadmapPage: React.FC = () => {
             </button>
             <button
               type="submit"
+              disabled={savingTask}
               className="px-5 py-2 rounded-full font-semibold text-xs text-white bg-[#C74634] hover:bg-[#9E3529]"
             >
-              Add to Roadmap
+              {savingTask ? 'Saving...' : editingTaskId !== null ? 'Save Task' : 'Add to Roadmap'}
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Delete Confirmation Modal */}
+      <Modal
+        isOpen={deletingTaskId !== null}
+        onClose={() => setDeletingTaskId(null)}
+        title="Delete Roadmap Task?"
+        maxWidth="sm"
+      >
+        <div className="space-y-4 text-left">
+          <p className="text-xs text-[#79675E]">
+            This action removes the selected task from your active execution roadmap and recalculates completion metrics.
+          </p>
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setDeletingTaskId(null)}
+              className="px-4 py-2 text-xs font-semibold text-[#79675E]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDeleteTask}
+              className="px-4 py-2 rounded-full text-xs font-semibold text-white bg-[#9E3529]"
+            >
+              Delete Task
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

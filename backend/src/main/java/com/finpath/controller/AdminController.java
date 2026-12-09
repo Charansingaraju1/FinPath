@@ -1,7 +1,7 @@
 package com.finpath.controller;
 
 import com.finpath.dto.ApiResponse;
-import com.finpath.entity.Opportunity;
+import com.finpath.dto.OpportunityDto;
 import com.finpath.entity.OpportunityCategory;
 import com.finpath.service.AdminService;
 import org.springframework.http.ResponseEntity;
@@ -28,12 +28,12 @@ public class AdminController {
     }
 
     @GetMapping("/opportunities")
-    public ResponseEntity<ApiResponse<List<Opportunity>>> getAllOpportunities() {
+    public ResponseEntity<ApiResponse<List<OpportunityDto>>> getAllOpportunities() {
         return ResponseEntity.ok(ApiResponse.ok(adminService.getAllOpportunitiesForAdmin()));
     }
 
     @PatchMapping("/opportunities/{id}/approval")
-    public ResponseEntity<ApiResponse<Opportunity>> toggleApproval(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<OpportunityDto>> toggleApproval(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.ok("Approval status updated", adminService.toggleOpportunityApproval(id)));
     }
 

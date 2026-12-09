@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
+@Transactional(readOnly = true)
 public class TransactionService {
 
     private final TransactionRepository transactionRepository;
@@ -53,8 +54,7 @@ public class TransactionService {
 
             // If it's a goal allocation or savings contribution, increment the goal's current allocated amount
             if (goal != null && ("GOAL_ALLOCATION".equals(request.getType()) || "SAVINGS_CONTRIBUTION".equals(request.getType()))) {
-                BigDecimal current = goal.getCurrentAllocated() != null ? goal.getCurrentAllocated() : BigDecimal.ZERO;
-                goal.setCurrentAllocated(current.add(request.getAmount()));
+                goal.setCurrentAllocated(goal.getCurrentAllocated().add(request.getAmount()));
                 goalRepository.save(goal);
             }
         }
@@ -68,13 +68,13 @@ public class TransactionService {
         Transaction tx = transactionRepository.findByIdAndUserId(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Transaction not found"));
 
-        // Adjust goal allocation if modified
-        if (tx.getGoal() != null && ("GOAL_ALLOCATION".equals(tx.getType()) || "SAVINGS_CONTRIBUTION".equals(tx.getType()))) {
-            FinancialGoal goal = tx.getGoal();
-            BigDecimal difference = request.getAmount().subtract(tx.getAmount());
-            BigDecimal current = goal.getCurrentAllocated() != null ? goal.getCurrentAllocated() : BigDecimal.ZERO;
-            goal.setCurrentAllocated(current.add(difference).max(BigDecimal.ZERO));
-            goalRepository.save(goal);
+        boolean wasAllocation = "GOAL_ALLOCATION".equals(tx.getType()) || "SAVINGS_CONTRIBUTION".equals(tx.getType());
+        FinancialGoal oldGoal = tx.getGoal();
+
+        // Reverse previous goal allocation cleanly before applying updated values
+        if (oldGoal != null && wasAllocation) {
+            oldGoal.setCurrentAllocated(oldGoal.getCurrentAllocated().subtract(tx.getAmount()).max(BigDecimal.ZERO));
+            goalRepository.save(oldGoal);
         }
 
         tx.setType(request.getType());
@@ -83,6 +83,18 @@ public class TransactionService {
         tx.setDescription(request.getDescription());
         if (request.getTransactionDate() != null) {
             tx.setTransactionDate(request.getTransactionDate());
+        }
+
+        FinancialGoal targetGoal = null;
+        if (request.getGoalId() != null) {
+            targetGoal = goalRepository.findByIdAndUserId(request.getGoalId(), userId).orElse(null);
+        }
+        tx.setGoal(targetGoal);
+
+        boolean isNowAllocation = "GOAL_ALLOCATION".equals(request.getType()) || "SAVINGS_CONTRIBUTION".equals(request.getType());
+        if (targetGoal != null && isNowAllocation) {
+            targetGoal.setCurrentAllocated(targetGoal.getCurrentAllocated().add(request.getAmount()));
+            goalRepository.save(targetGoal);
         }
 
         tx = transactionRepository.save(tx);
@@ -96,8 +108,7 @@ public class TransactionService {
 
         if (tx.getGoal() != null && ("GOAL_ALLOCATION".equals(tx.getType()) || "SAVINGS_CONTRIBUTION".equals(tx.getType()))) {
             FinancialGoal goal = tx.getGoal();
-            BigDecimal current = goal.getCurrentAllocated() != null ? goal.getCurrentAllocated() : BigDecimal.ZERO;
-            goal.setCurrentAllocated(current.subtract(tx.getAmount()).max(BigDecimal.ZERO));
+            goal.setCurrentAllocated(goal.getCurrentAllocated().subtract(tx.getAmount()).max(BigDecimal.ZERO));
             goalRepository.save(goal);
         }
 

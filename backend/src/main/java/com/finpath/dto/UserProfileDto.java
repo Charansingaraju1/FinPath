@@ -15,6 +15,11 @@ public class UserProfileDto {
     private Boolean willingnessToLearn;
     private String preferredIncomeModel;
     private Boolean onboardingCompleted;
+    private String experiencedProblems;
+    private String noticedProblems;
+    private String targetCustomerGroup;
+    private String realisticSolution;
+    private Boolean spokenWithCustomers;
 
     public UserProfileDto() {}
 
@@ -59,4 +64,19 @@ public class UserProfileDto {
 
     public Boolean getOnboardingCompleted() { return onboardingCompleted; }
     public void setOnboardingCompleted(Boolean onboardingCompleted) { this.onboardingCompleted = onboardingCompleted; }
+
+    public String getExperiencedProblems() { return experiencedProblems; }
+    public void setExperiencedProblems(String experiencedProblems) { this.experiencedProblems = experiencedProblems; }
+
+    public String getNoticedProblems() { return noticedProblems; }
+    public void setNoticedProblems(String noticedProblems) { this.noticedProblems = noticedProblems; }
+
+    public String getTargetCustomerGroup() { return targetCustomerGroup; }
+    public void setTargetCustomerGroup(String targetCustomerGroup) { this.targetCustomerGroup = targetCustomerGroup; }
+
+    public String getRealisticSolution() { return realisticSolution; }
+    public void setRealisticSolution(String realisticSolution) { this.realisticSolution = realisticSolution; }
+
+    public Boolean getSpokenWithCustomers() { return spokenWithCustomers; }
+    public void setSpokenWithCustomers(Boolean spokenWithCustomers) { this.spokenWithCustomers = spokenWithCustomers; }
 }

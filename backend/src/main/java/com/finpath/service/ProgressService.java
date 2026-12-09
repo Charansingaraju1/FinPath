@@ -6,6 +6,7 @@ import com.finpath.dto.RoadmapTaskDto;
 import com.finpath.entity.*;
 import com.finpath.repository.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
+@Transactional(readOnly = true)
 public class ProgressService {
 
     private final FinancialGoalRepository goalRepository;
@@ -24,7 +26,7 @@ public class ProgressService {
     private final OpportunityValidationRepository validationRepository;
     private final TransactionRepository transactionRepository;
     private final RoadmapService roadmapService;
-    private final FinancialCalculationService financialCalculationService;
+    private final FinancialCalculationService calculationService;
 
     public ProgressService(FinancialGoalRepository goalRepository,
                            FinancialProfileRepository financialProfileRepository,
@@ -33,7 +35,7 @@ public class ProgressService {
                            OpportunityValidationRepository validationRepository,
                            TransactionRepository transactionRepository,
                            RoadmapService roadmapService,
-                           FinancialCalculationService financialCalculationService) {
+                           FinancialCalculationService calculationService) {
         this.goalRepository = goalRepository;
         this.financialProfileRepository = financialProfileRepository;
         this.roadmapRepository = roadmapRepository;
@@ -41,7 +43,7 @@ public class ProgressService {
         this.validationRepository = validationRepository;
         this.transactionRepository = transactionRepository;
         this.roadmapService = roadmapService;
-        this.financialCalculationService = financialCalculationService;
+        this.calculationService = calculationService;
     }
 
     public ProgressReportDto getProgressReport(Long userId) {
@@ -52,11 +54,13 @@ public class ProgressService {
         FinancialGoal goal = goalRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(userId, "ACTIVE")
                 .orElse(null);
         if (goal != null) {
-            report.setTargetGoalAmount(goal.getTargetAmount());
-            report.setCurrentGoalAllocated(goal.getCurrentAllocated());
-            if (goal.getTargetAmount() != null && goal.getTargetAmount().compareTo(BigDecimal.ZERO) > 0) {
-                BigDecimal pct = goal.getCurrentAllocated().multiply(BigDecimal.valueOf(100))
-                        .divide(goal.getTargetAmount(), 1, RoundingMode.HALF_UP);
+            BigDecimal targetAmt = goal.getTargetAmount() != null ? goal.getTargetAmount() : BigDecimal.ZERO;
+            BigDecimal allocatedAmt = goal.getCurrentAllocated() != null ? goal.getCurrentAllocated() : BigDecimal.ZERO;
+            report.setTargetGoalAmount(targetAmt);
+            report.setCurrentGoalAllocated(allocatedAmt);
+            if (targetAmt.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal pct = allocatedAmt.multiply(BigDecimal.valueOf(100))
+                        .divide(targetAmt, 1, RoundingMode.HALF_UP);
                 report.setGoalCompletionPercentage(pct.min(BigDecimal.valueOf(100)));
             } else {
                 report.setGoalCompletionPercentage(BigDecimal.ZERO);
@@ -96,8 +100,8 @@ public class ProgressService {
         report.setActualNetBusinessProfit(actualRevenue.subtract(actualCosts));
         report.setActualPayingCustomersCount(payingCustomers);
 
-        // Planned savings based on monthly surplus
-        BigDecimal monthlySurplus = financialCalculationService.calculateMonthlySurplus(profile);
+        // Planned savings based on canonical monthly surplus calculation
+        BigDecimal monthlySurplus = calculationService.calculateMonthlySurplus(profile);
         BigDecimal plannedSavings = monthlySurplus.max(BigDecimal.ZERO).multiply(BigDecimal.valueOf(3)); // 3-month baseline
         report.setPlannedSavings(plannedSavings);
         report.setSavingsVariance(currentSavings.subtract(plannedSavings));

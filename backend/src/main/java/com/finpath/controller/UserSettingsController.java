@@ -1,8 +1,8 @@
 package com.finpath.controller;
 
 import com.finpath.dto.ApiResponse;
+import com.finpath.dto.UserSettingsDto;
 import com.finpath.entity.User;
-import com.finpath.entity.UserSettings;
 import com.finpath.service.AuthService;
 import com.finpath.service.UserSettingsService;
 import org.springframework.http.ResponseEntity;
@@ -24,13 +24,13 @@ public class UserSettingsController {
     }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<UserSettings>> getSettings(Authentication auth) {
+    public ResponseEntity<ApiResponse<UserSettingsDto>> getSettings(Authentication auth) {
         User user = authService.getUserByEmail(auth.getName());
-        return ResponseEntity.ok(ApiResponse.ok(settingsService.getSettings(user)));
+        return ResponseEntity.ok(ApiResponse.ok(settingsService.getSettingsDto(user)));
     }
 
     @PutMapping
-    public ResponseEntity<ApiResponse<UserSettings>> updateSettings(
+    public ResponseEntity<ApiResponse<UserSettingsDto>> updateSettings(
             @RequestParam(required = false) String theme,
             @RequestParam(required = false) Boolean emailNotifications,
             @RequestParam(required = false) Boolean privacyMode,

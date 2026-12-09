@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../services/api';
 import { ProgressReport } from '../types';
 import {
   LineChart as LineChartIcon,
+  AlertCircle,
   Lightbulb,
-  Sparkles
+  Sparkles,
+  Calendar
 } from 'lucide-react';
 import {
   BarChart,
@@ -19,29 +21,50 @@ import { formatCurrency, formatCompactCurrency } from '../utils/formatters';
 export const ProgressPage: React.FC = () => {
   const [report, setReport] = useState<ProgressReport | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    const fetchReport = async () => {
-      try {
-        setLoading(true);
-        const data = await api.getProgressReport();
-        setReport(data);
-      } catch (err) {
-        console.error('Error fetching progress report:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchReport();
+  const fetchReport = useCallback(async () => {
+    try {
+      setLoading(true);
+      setErrorMsg(null);
+      const data = await api.getProgressReport();
+      setReport(data);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to compile your progress report.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  if (loading || !report) {
+  useEffect(() => {
+    fetchReport();
+  }, [fetchReport]);
+
+  if (loading) {
     return (
       <div className="min-h-screen py-20 px-4 max-w-7xl mx-auto flex items-center justify-center">
         <div className="flex flex-col items-center gap-2">
           <div className="w-8 h-8 border-3 border-[#C74634] border-t-transparent rounded-full animate-spin" />
           <p className="text-xs text-[#79675E]">Compiling progress reports...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (errorMsg || !report) {
+    return (
+      <div className="min-h-screen py-16 px-4 max-w-xl mx-auto text-center">
+        <div className="bg-[#FFF9F1] rounded-3xl p-8 border border-[#E5D8CB] shadow-soft space-y-4">
+          <AlertCircle className="w-10 h-10 text-[#C74634] mx-auto" />
+          <h2 className="font-display text-2xl font-bold text-[#49362E]">Unable to Load Progress Report</h2>
+          <p className="text-xs text-[#79675E]">{errorMsg || 'Please check your connection and try again.'}</p>
+          <button
+            type="button"
+            onClick={fetchReport}
+            className="px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-[#C74634] hover:bg-[#9E3529]"
+          >
+            Try Again
+          </button>
         </div>
       </div>
     );
@@ -129,7 +152,7 @@ export const ProgressPage: React.FC = () => {
           </span>
         </div>
 
-        {/* Paying Customers */}
+        {/* Paying Customers & Business Ledger */}
         <div className="bg-[#FFF9F1] p-5 rounded-2xl border border-[#E5D8CB] shadow-soft">
           <span className="text-[11px] font-bold text-[#79675E] uppercase tracking-wider">
             Actual Customers
@@ -137,8 +160,11 @@ export const ProgressPage: React.FC = () => {
           <div className="text-3xl font-display font-bold text-[#356B4B] mt-1">
             {report.actualPayingCustomersCount}
           </div>
-          <span className="text-[10px] text-[#79675E]">
-            Net: {formatCurrency(report.actualNetBusinessProfit)}
+          <span className="text-[10px] text-[#79675E] block">
+            Rev: {formatCurrency(report.actualBusinessRevenue || 0)} | Costs: {formatCurrency(report.actualBusinessCosts || 0)}
+          </span>
+          <span className="text-[10px] font-semibold text-[#49362E]">
+            Net: {formatCurrency(report.actualNetBusinessProfit || 0)}
           </span>
         </div>
       </div>
@@ -198,6 +224,30 @@ export const ProgressPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Upcoming Milestones */}
+      {report.upcomingMilestones && report.upcomingMilestones.length > 0 && (
+        <div className="bg-[#FFF9F1] rounded-3xl p-6 border border-[#E5D8CB] shadow-soft space-y-4">
+          <h2 className="font-display text-xl font-bold text-[#49362E] flex items-center gap-2">
+            <Calendar className="w-5 h-5 text-[#C74634]" />
+            Upcoming Milestones
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {report.upcomingMilestones.map((m) => (
+              <div key={m.id} className="p-3.5 rounded-2xl bg-white border border-[#E5D8CB] text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F4E2D9] text-[#9E3529]">
+                    {m.priority}
+                  </span>
+                  {m.dueDate && <span className="text-[10px] text-[#79675E]">{m.dueDate}</span>}
+                </div>
+                <div className="font-bold text-[#49362E]">{m.title}</div>
+                <div className="text-[11px] text-[#79675E]">{m.stage}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

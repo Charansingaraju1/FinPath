@@ -11,11 +11,11 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
+@Transactional(readOnly = true)
 public class RoadmapService {
 
     private final RoadmapRepository roadmapRepository;
@@ -50,6 +50,15 @@ public class RoadmapService {
 
         int durationMonths = request.getDurationMonths() != null ? request.getDurationMonths() : 6;
         String oppName = opportunity != null ? opportunity.getTitle() : "Personal Income Milestone";
+
+        // Archive previous ACTIVE roadmaps so only one active execution plan exists
+        List<Roadmap> existingRoadmaps = roadmapRepository.findByUserIdOrderByCreatedAtDesc(user.getId());
+        for (Roadmap prev : existingRoadmaps) {
+            if ("ACTIVE".equals(prev.getStatus())) {
+                prev.setStatus("ARCHIVED");
+                roadmapRepository.save(prev);
+            }
+        }
 
         Roadmap roadmap = new Roadmap();
         roadmap.setUser(user);
@@ -122,6 +131,42 @@ public class RoadmapService {
 
         task = taskRepository.save(task);
         return mapTaskToDto(task);
+    }
+
+    @Transactional
+    public RoadmapTaskDto updateTask(Long taskId, Long userId, CreateTaskRequest request) {
+        RoadmapTask task = taskRepository.findById(taskId)
+                .orElseThrow(() -> new ResourceNotFoundException("Task not found"));
+
+        if (!task.getRoadmap().getUser().getId().equals(userId)) {
+            throw new SecurityException("Unauthorized access to task");
+        }
+
+        if (request.getTitle() != null && !request.getTitle().isBlank()) task.setTitle(request.getTitle());
+        if (request.getDescription() != null) task.setDescription(request.getDescription());
+        if (request.getStage() != null && !request.getStage().isBlank()) task.setStage(request.getStage());
+        if (request.getStageIndex() != null) task.setStageIndex(request.getStageIndex());
+        if (request.getDueDate() != null) task.setDueDate(request.getDueDate());
+        if (request.getPriority() != null && !request.getPriority().isBlank()) task.setPriority(request.getPriority());
+        if (request.getEstimatedHours() != null) task.setEstimatedHours(request.getEstimatedHours());
+        if (request.getEstimatedCost() != null) task.setEstimatedCost(request.getEstimatedCost());
+        if (request.getSuccessCriteria() != null) task.setSuccessCriteria(request.getSuccessCriteria());
+        if (request.getDependencies() != null) task.setDependencies(request.getDependencies());
+
+        task = taskRepository.save(task);
+        return mapTaskToDto(task);
+    }
+
+    @Transactional
+    public void deleteTask(Long taskId, Long userId) {
+        RoadmapTask task = taskRepository.findById(taskId)
+                .orElseThrow(() -> new ResourceNotFoundException("Task not found"));
+
+        if (!task.getRoadmap().getUser().getId().equals(userId)) {
+            throw new SecurityException("Unauthorized access to task");
+        }
+
+        taskRepository.delete(task);
     }
 
     public List<DailyActionDto> getDailyActions(Long userId) {
@@ -240,7 +285,7 @@ public class RoadmapService {
         dto.setStatus(roadmap.getStatus());
         dto.setCreatedAt(roadmap.getCreatedAt());
 
-        List<RoadmapTask> tasks = roadmap.getTasks() != null ? roadmap.getTasks() : Collections.emptyList();
+        List<RoadmapTask> tasks = roadmap.getTasks();
         dto.setTotalTasks(tasks.size());
         int completed = (int) tasks.stream().filter(RoadmapTask::getIsCompleted).count();
         dto.setCompletedTasks(completed);

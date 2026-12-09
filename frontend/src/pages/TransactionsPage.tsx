@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../services/api';
 import { Transaction, FinancialGoal } from '../types';
 import { formatCurrency } from '../utils/formatters';
@@ -8,8 +8,9 @@ import {
   Plus,
   Download,
   Trash2,
+  Filter,
   Pencil,
-  Filter
+  AlertCircle
 } from 'lucide-react';
 
 export const TransactionsPage: React.FC = () => {
@@ -17,14 +18,17 @@ export const TransactionsPage: React.FC = () => {
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [goals, setGoals] = useState<FinancialGoal[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Filters
   const [filterType, setFilterType] = useState<string>('');
   const [searchCategory, setSearchCategory] = useState<string>('');
+  const [filterStartDate, setFilterStartDate] = useState<string>('');
+  const [filterEndDate, setFilterEndDate] = useState<string>('');
 
   // Add Transaction Modal
   const [modalOpen, setModalOpen] = useState(false);
-  const [txType, setTxType] = useState<string>('PERSONAL_EXPENSE');
+  const [txType, setTxType] = useState<Transaction['type']>('PERSONAL_EXPENSE');
   const [txCategory, setTxCategory] = useState<string>('Groceries & Food');
   const [txAmount, setTxAmount] = useState<number>(1500);
   const [txDesc, setTxDesc] = useState<string>('');
@@ -35,7 +39,7 @@ export const TransactionsPage: React.FC = () => {
   // Edit Transaction Modal
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
-  const [editType, setEditType] = useState<string>('PERSONAL_EXPENSE');
+  const [editType, setEditType] = useState<Transaction['type']>('PERSONAL_EXPENSE');
   const [editCategory, setEditCategory] = useState<string>('');
   const [editAmount, setEditAmount] = useState<number>(0);
   const [editDesc, setEditDesc] = useState<string>('');
@@ -46,9 +50,10 @@ export const TransactionsPage: React.FC = () => {
   // Delete Confirmation Modal
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const [txList, sum, userGoals] = await Promise.all([
         api.getTransactions(),
         api.getTransactionSummary(),
@@ -58,57 +63,38 @@ export const TransactionsPage: React.FC = () => {
       setSummary(sum);
       setGoals(userGoals);
     } catch (err) {
-      console.error('Error loading transactions:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load transactions.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    let ignore = false;
-    const fetchTransactions = async () => {
-      try {
-        const [txList, sum, userGoals] = await Promise.all([
-          api.getTransactions(),
-          api.getTransactionSummary(),
-          api.getGoals(),
-        ]);
-        if (!ignore) {
-          setTransactions(txList);
-          setSummary(sum);
-          setGoals(userGoals);
-        }
-      } catch (err) {
-        console.error('Error loading transactions:', err);
-      } finally {
-        if (!ignore) {
-          setLoading(false);
-        }
-      }
-    };
-    fetchTransactions();
-    return () => {
-      ignore = true;
-    };
-  }, []);
+    loadData();
+  }, [loadData]);
 
   const handleCreateTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!Number.isFinite(txAmount) || txAmount <= 0) {
+      setErrorMsg('Transaction amount must be greater than ₹0.');
+      return;
+    }
     try {
       setSubmitting(true);
+      setErrorMsg(null);
       await api.createTransaction({
-        type: txType as any,
-        category: txCategory,
+        type: txType,
+        category: txCategory.trim(),
         amount: txAmount,
-        description: txDesc,
+        description: txDesc.trim(),
         transactionDate: txDate,
         goalId: txGoalId,
       });
       setModalOpen(false);
       setTxDesc('');
-      loadData();
+      await loadData();
     } catch (err) {
-      console.error('Error recording transaction:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to record transaction.');
     } finally {
       setSubmitting(false);
     }
@@ -117,11 +103,12 @@ export const TransactionsPage: React.FC = () => {
   const handleDeleteConfirm = async () => {
     if (!deleteId) return;
     try {
+      setErrorMsg(null);
       await api.deleteTransaction(deleteId);
       setDeleteId(null);
-      loadData();
+      await loadData();
     } catch (err) {
-      console.error('Error deleting transaction:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete transaction.');
     }
   };
 
@@ -139,21 +126,26 @@ export const TransactionsPage: React.FC = () => {
   const handleUpdateTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editId) return;
+    if (!Number.isFinite(editAmount) || editAmount <= 0) {
+      setErrorMsg('Transaction amount must be greater than ₹0.');
+      return;
+    }
     try {
       setEditSubmitting(true);
+      setErrorMsg(null);
       await api.updateTransaction(editId, {
-        type: editType as any,
-        category: editCategory,
+        type: editType,
+        category: editCategory.trim(),
         amount: editAmount,
-        description: editDesc,
+        description: editDesc.trim(),
         transactionDate: editDate,
         goalId: editGoalId,
       });
       setEditModalOpen(false);
       setEditId(null);
-      loadData();
+      await loadData();
     } catch (err) {
-      console.error('Error updating transaction:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update transaction.');
     } finally {
       setEditSubmitting(false);
     }
@@ -161,15 +153,18 @@ export const TransactionsPage: React.FC = () => {
 
   const handleDownloadCsv = async () => {
     try {
+      setErrorMsg(null);
       await api.downloadTransactionsCsv();
     } catch (err) {
-      console.error('Error downloading CSV:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to export CSV ledger.');
     }
   };
 
   const filteredTransactions = transactions.filter((t) => {
     if (filterType && t.type !== filterType) return false;
     if (searchCategory && !t.category.toLowerCase().includes(searchCategory.toLowerCase())) return false;
+    if (filterStartDate && t.transactionDate < filterStartDate) return false;
+    if (filterEndDate && t.transactionDate > filterEndDate) return false;
     return true;
   });
 
@@ -261,6 +256,18 @@ export const TransactionsPage: React.FC = () => {
       </div>
 
       {/* Filter Toolbar */}
+      {errorMsg && (
+        <div className="p-3.5 rounded-2xl bg-[#F4E2D9] border border-[#C74634]/40 text-xs font-medium text-[#9E3529] flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {errorMsg}
+          </span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="font-bold hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <div className="bg-[#FFF9F1] p-4 rounded-2xl border border-[#E5D8CB] shadow-soft flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-bold text-[#79675E] flex items-center gap-1">
@@ -270,6 +277,7 @@ export const TransactionsPage: React.FC = () => {
           <select
             value={filterType}
             onChange={(e) => setFilterType(e.target.value)}
+            aria-label="Filter by transaction category"
             className="px-3 py-1.5 rounded-lg border border-[#E5D8CB] bg-white text-[#49362E]"
           >
             <option value="">All Categories</option>
@@ -288,6 +296,37 @@ export const TransactionsPage: React.FC = () => {
             placeholder="Search category (e.g. Hosting, Food)..."
             className="px-3 py-1.5 rounded-lg border border-[#E5D8CB] bg-white text-[#49362E] placeholder-[#79675E]/50"
           />
+
+          <input
+            type="date"
+            aria-label="Filter from date"
+            value={filterStartDate}
+            onChange={(e) => setFilterStartDate(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg border border-[#E5D8CB] bg-white text-[#49362E]"
+          />
+
+          <input
+            type="date"
+            aria-label="Filter to date"
+            value={filterEndDate}
+            onChange={(e) => setFilterEndDate(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg border border-[#E5D8CB] bg-white text-[#49362E]"
+          />
+
+          {(filterType || searchCategory || filterStartDate || filterEndDate) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilterType('');
+                setSearchCategory('');
+                setFilterStartDate('');
+                setFilterEndDate('');
+              }}
+              className="text-xs font-semibold text-[#C74634] hover:underline"
+            >
+              Clear Filters
+            </button>
+          )}
         </div>
 
         <span className="text-[#79675E]">
@@ -387,7 +426,7 @@ export const TransactionsPage: React.FC = () => {
             </label>
             <select
               value={txType}
-              onChange={(e) => setTxType(e.target.value)}
+              onChange={(e) => setTxType(e.target.value as Transaction['type'])}
               className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
             >
               <option value="PERSONAL_EXPENSE">Personal Expense (Rent, Groceries, Discretionary)</option>
@@ -510,7 +549,7 @@ export const TransactionsPage: React.FC = () => {
             </label>
             <select
               value={editType}
-              onChange={(e) => setEditType(e.target.value)}
+              onChange={(e) => setEditType(e.target.value as Transaction['type'])}
               className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
             >
               <option value="PERSONAL_EXPENSE">Personal Expense (Rent, Groceries, Discretionary)</option>

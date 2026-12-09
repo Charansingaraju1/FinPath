@@ -60,4 +60,38 @@ class OpportunityFitScoreTest {
         int score = opportunityService.calculateUserFitScore(opp, profile, finProfile);
         assertTrue(score < 60, "Fit score should be constrained when skills and budget do not match");
     }
+
+    @Test
+    @DisplayName("Should score lower-time-commitment opportunity higher for student with 8 hrs/week")
+    void testCalculateUserFitScore_TimeCommitmentFit() {
+        UserProfile profile = new UserProfile();
+        profile.setEducationEmploymentStatus("Student");
+        profile.setAvailableHoursPerWeek(8);
+        profile.setSkills("React, design");
+
+        FinancialProfile finProfile = new FinancialProfile();
+        finProfile.setAvailableStartupBudget(new BigDecimal("100.00"));
+
+        Opportunity lowTimeOpp = new Opportunity();
+        lowTimeOpp.setBaseFitScore(80);
+        lowTimeOpp.setRequiredSkills("React, design");
+        lowTimeOpp.setInitialCostMin(new BigDecimal("50.00"));
+        lowTimeOpp.setInitialCostMax(new BigDecimal("100.00"));
+        lowTimeOpp.setTimeCommitment("4–6 hrs/week");
+
+        Opportunity highTimeOpp = new Opportunity();
+        highTimeOpp.setBaseFitScore(80);
+        highTimeOpp.setRequiredSkills("React, design");
+        highTimeOpp.setInitialCostMin(new BigDecimal("50.00"));
+        highTimeOpp.setInitialCostMax(new BigDecimal("100.00"));
+        highTimeOpp.setTimeCommitment("15–20 hrs/week");
+
+        int firstScore = opportunityService.calculateUserFitScore(lowTimeOpp, profile, finProfile);
+        int secondScore = opportunityService.calculateUserFitScore(highTimeOpp, profile, finProfile);
+
+        assertTrue(
+                firstScore > secondScore,
+                "Expected 4–6 hrs/week opportunity (firstScore=" + firstScore + ") to score higher than 15–20 hrs/week opportunity (secondScore=" + secondScore + ")"
+        );
+    }
 }

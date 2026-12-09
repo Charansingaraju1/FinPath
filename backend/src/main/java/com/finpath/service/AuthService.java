@@ -1,17 +1,25 @@
 package com.finpath.service;
 
 import com.finpath.dto.AuthResponse;
+import com.finpath.dto.GenerateRoadmapRequest;
 import com.finpath.dto.LoginRequest;
 import com.finpath.dto.RegisterRequest;
 import com.finpath.dto.UserDto;
 import com.finpath.entity.FinancialGoal;
 import com.finpath.entity.FinancialProfile;
+import com.finpath.entity.Opportunity;
+import com.finpath.entity.SavedOpportunity;
+import com.finpath.entity.Transaction;
 import com.finpath.entity.User;
 import com.finpath.entity.UserProfile;
 import com.finpath.entity.UserSettings;
 import com.finpath.exception.BadRequestException;
 import com.finpath.repository.FinancialGoalRepository;
 import com.finpath.repository.FinancialProfileRepository;
+import com.finpath.repository.OpportunityRepository;
+import com.finpath.repository.RoadmapRepository;
+import com.finpath.repository.SavedOpportunityRepository;
+import com.finpath.repository.TransactionRepository;
 import com.finpath.repository.UserProfileRepository;
 import com.finpath.repository.UserRepository;
 import com.finpath.repository.UserSettingsRepository;
@@ -19,6 +27,10 @@ import com.finpath.security.JwtUtils;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
 
 @Service
 public class AuthService {
@@ -28,6 +40,11 @@ public class AuthService {
     private final FinancialProfileRepository financialProfileRepository;
     private final FinancialGoalRepository goalRepository;
     private final UserSettingsRepository settingsRepository;
+    private final TransactionRepository transactionRepository;
+    private final OpportunityRepository opportunityRepository;
+    private final SavedOpportunityRepository savedOpportunityRepository;
+    private final RoadmapRepository roadmapRepository;
+    private final RoadmapService roadmapService;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
 
@@ -36,6 +53,11 @@ public class AuthService {
                        FinancialProfileRepository financialProfileRepository,
                        FinancialGoalRepository goalRepository,
                        UserSettingsRepository settingsRepository,
+                       TransactionRepository transactionRepository,
+                       OpportunityRepository opportunityRepository,
+                       SavedOpportunityRepository savedOpportunityRepository,
+                       RoadmapRepository roadmapRepository,
+                       RoadmapService roadmapService,
                        PasswordEncoder passwordEncoder,
                        JwtUtils jwtUtils) {
         this.userRepository = userRepository;
@@ -43,6 +65,11 @@ public class AuthService {
         this.financialProfileRepository = financialProfileRepository;
         this.goalRepository = goalRepository;
         this.settingsRepository = settingsRepository;
+        this.transactionRepository = transactionRepository;
+        this.opportunityRepository = opportunityRepository;
+        this.savedOpportunityRepository = savedOpportunityRepository;
+        this.roadmapRepository = roadmapRepository;
+        this.roadmapService = roadmapService;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtils = jwtUtils;
     }
@@ -133,26 +160,116 @@ public class AuthService {
             financialProfileRepository.save(finProfile);
         }
 
-        // Ensure realistic Indian Rupee active goal
-        if (goalRepository.findByUserIdOrderByDeadlineAsc(user.getId()).isEmpty()) {
+        // Ensure realistic Indian Rupee active goal (upgrade legacy 15,000 USD-era demo goal if present)
+        List<FinancialGoal> existingGoals = goalRepository.findByUserIdOrderByDeadlineAsc(user.getId());
+        FinancialGoal activeGoal;
+        if (existingGoals.isEmpty()) {
             FinancialGoal goal = new FinancialGoal();
             goal.setUser(user);
             goal.setTitle("Build Emergency & Business Launch Reserve");
             goal.setGoalType("EMERGENCY_FUND");
-            goal.setTargetAmount(new java.math.BigDecimal("500000.00"));
-            goal.setCurrentAllocated(new java.math.BigDecimal("180000.00"));
-            goal.setDeadline(java.time.LocalDate.now().plusMonths(10));
+            goal.setTargetAmount(new BigDecimal("500000.00"));
+            goal.setCurrentAllocated(new BigDecimal("180000.00"));
+            goal.setDeadline(LocalDate.now().plusMonths(10));
             goal.setPriority("HIGH");
             goal.setCurrency("INR");
             goal.setStatus("ACTIVE");
-            goalRepository.save(goal);
+            activeGoal = goalRepository.save(goal);
+        } else {
+            FinancialGoal firstGoal = existingGoals.get(0);
+            if ("Build Business Launch Fund".equals(firstGoal.getTitle())
+                    && firstGoal.getTargetAmount().compareTo(new BigDecimal("20000.00")) < 0) {
+                firstGoal.setTitle("Build Emergency & Business Launch Reserve");
+                firstGoal.setTargetAmount(new BigDecimal("500000.00"));
+                firstGoal.setCurrentAllocated(new BigDecimal("180000.00"));
+                firstGoal.setDeadline(LocalDate.now().plusMonths(10));
+                firstGoal.setCurrency("INR");
+                firstGoal = goalRepository.save(firstGoal);
+            }
+            activeGoal = firstGoal;
         }
 
-        // Mark onboarding completed for demo user
+        // Mark onboarding completed & fill demo profile metadata if blank
         UserProfile profile = profileRepository.findByUserId(user.getId()).orElse(null);
-        if (profile != null && !Boolean.TRUE.equals(profile.getOnboardingCompleted())) {
-            profile.setOnboardingCompleted(true);
-            profileRepository.save(profile);
+        if (profile != null) {
+            boolean dirty = false;
+            if (!Boolean.TRUE.equals(profile.getOnboardingCompleted())) {
+                profile.setOnboardingCompleted(true);
+                dirty = true;
+            }
+            if (profile.getCountry() == null || profile.getCountry().isBlank()) {
+                profile.setCountry("India");
+                profile.setStateRegion("Karnataka");
+                profile.setSkills("React, TypeScript, Local SEO, Automation");
+                profile.setExperienceLevel("Intermediate");
+                profile.setPreferredIncomeModel("Productized Service / Freelance");
+                dirty = true;
+            }
+            if (dirty) profileRepository.save(profile);
+        }
+
+        // Seed sample transactions and saved opportunity once when demo account has none
+        if (transactionRepository.findByUserIdOrderByTransactionDateDescCreatedAtDesc(user.getId()).isEmpty()) {
+            Transaction tx1 = new Transaction();
+            tx1.setUser(user);
+            tx1.setType("PERSONAL_INCOME");
+            tx1.setCategory("Monthly Salary");
+            tx1.setAmount(new BigDecimal("75000.00"));
+            tx1.setDescription("Primary tech role net salary");
+            tx1.setTransactionDate(LocalDate.now().minusDays(10));
+            transactionRepository.save(tx1);
+
+            Transaction tx2 = new Transaction();
+            tx2.setUser(user);
+            tx2.setType("PERSONAL_EXPENSE");
+            tx2.setCategory("Rent & Utilities");
+            tx2.setAmount(new BigDecimal("22000.00"));
+            tx2.setDescription("Apartment rent, fiber internet & electricity");
+            tx2.setTransactionDate(LocalDate.now().minusDays(8));
+            transactionRepository.save(tx2);
+
+            Transaction tx3 = new Transaction();
+            tx3.setUser(user);
+            tx3.setType("BUSINESS_INCOME");
+            tx3.setCategory("Pilot Client Landing Page");
+            tx3.setAmount(new BigDecimal("18000.00"));
+            tx3.setDescription("Dental clinic website revamp deposit");
+            tx3.setTransactionDate(LocalDate.now().minusDays(4));
+            transactionRepository.save(tx3);
+
+            Transaction tx4 = new Transaction();
+            tx4.setUser(user);
+            tx4.setType("BUSINESS_EXPENSE");
+            tx4.setCategory("Domain & Hosting");
+            tx4.setAmount(new BigDecimal("2500.00"));
+            tx4.setDescription("Annual cloud & domain setup");
+            tx4.setTransactionDate(LocalDate.now().minusDays(3));
+            transactionRepository.save(tx4);
+
+            if (activeGoal != null) {
+                Transaction tx5 = new Transaction();
+                tx5.setUser(user);
+                tx5.setType("GOAL_ALLOCATION");
+                tx5.setCategory("Monthly Reserve Transfer");
+                tx5.setAmount(new BigDecimal("20000.00"));
+                tx5.setDescription("Scheduled allocation to Launch Reserve");
+                tx5.setTransactionDate(LocalDate.now().minusDays(2));
+                tx5.setGoal(activeGoal);
+                transactionRepository.save(tx5);
+            }
+        }
+
+        List<Opportunity> approved = opportunityRepository.findByIsApprovedTrueOrderByBaseFitScoreDesc();
+        if (savedOpportunityRepository.findByUserIdOrderBySavedAtDesc(user.getId()).isEmpty() && !approved.isEmpty()) {
+            savedOpportunityRepository.save(new SavedOpportunity(user, approved.get(0)));
+        }
+
+        if (roadmapRepository.findByUserIdOrderByCreatedAtDesc(user.getId()).isEmpty()) {
+            GenerateRoadmapRequest rmReq = new GenerateRoadmapRequest();
+            rmReq.setGoalId(activeGoal != null ? activeGoal.getId() : null);
+            rmReq.setOpportunityId(!approved.isEmpty() ? approved.get(0).getId() : null);
+            rmReq.setDurationMonths(6);
+            roadmapService.generateRoadmap(user, rmReq);
         }
 
         LoginRequest req = new LoginRequest();

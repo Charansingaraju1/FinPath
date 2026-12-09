@@ -1,18 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { UserProfile, FinancialProfile } from '../types';
+import { UserProfile, FinancialProfile, UserSettings } from '../types';
 import { Modal } from '../components/common/Modal';
 import {
   User,
-  IndianRupee,
+  DollarSign,
   Shield,
   Download,
   Trash2,
   Save,
   Check,
-  Palette
+  Palette,
+  AlertCircle
 } from 'lucide-react';
 
 export const SettingsPage: React.FC = () => {
@@ -22,32 +23,44 @@ export const SettingsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [finProfile, setFinProfile] = useState<FinancialProfile | null>(null);
+  const [settings, setSettings] = useState<UserSettings>({
+    theme: 'terracotta-warm',
+    emailNotifications: true,
+    privacyMode: false,
+  });
   const [saving, setSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Delete account modal
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    const fetchSettings = async () => {
-      try {
-        setLoading(true);
-        const [p, fp] = await Promise.all([
-          api.getProfile(),
-          api.getFinancialProfile(),
-        ]);
-        setProfile(p);
-        setFinProfile(fp);
-      } catch (err) {
-        console.error('Error fetching settings:', err);
-      } finally {
-        setLoading(false);
+  const fetchSettings = useCallback(async () => {
+    try {
+      setLoading(true);
+      setErrorMsg(null);
+      const [p, fp, s] = await Promise.all([
+        api.getProfile(),
+        api.getFinancialProfile(),
+        api.getSettings().catch(() => null),
+      ]);
+      setProfile(p);
+      setFinProfile(fp);
+      if (s) {
+        setSettings(s);
+        document.documentElement.dataset.theme = s.theme || 'terracotta-warm';
       }
-    };
-
-    fetchSettings();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load settings.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchSettings();
+  }, [fetchSettings]);
 
   const handleSaveAll = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,15 +68,25 @@ export const SettingsPage: React.FC = () => {
 
     try {
       setSaving(true);
-      await Promise.all([
+      setErrorMsg(null);
+      const [, , savedSettings] = await Promise.all([
         api.updateProfile(profile),
         api.updateFinancialProfile(finProfile),
+        api.updateSettings({
+          theme: settings.theme,
+          emailNotifications: settings.emailNotifications,
+          privacyMode: settings.privacyMode,
+        }).catch(() => null),
       ]);
+      if (savedSettings) {
+        setSettings(savedSettings);
+        document.documentElement.dataset.theme = savedSettings.theme || 'terracotta-warm';
+      }
       updateUserContext({ displayName: profile.displayName });
       setSuccessMsg('Settings saved successfully.');
       setTimeout(() => setSuccessMsg(null), 3000);
     } catch (err) {
-      console.error('Error saving settings:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save settings.');
     } finally {
       setSaving(false);
     }
@@ -71,38 +94,61 @@ export const SettingsPage: React.FC = () => {
 
   const handleExportData = async () => {
     try {
+      setErrorMsg(null);
       const data = await api.exportUserData();
-      const jsonString = `data:text/json;charset=utf-8,${encodeURIComponent(JSON.stringify(data, null, 2))}`;
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
       const downloadAnchor = document.createElement('a');
-      downloadAnchor.setAttribute('href', jsonString);
-      downloadAnchor.setAttribute('download', 'finpath_user_data.json');
+      downloadAnchor.href = url;
+      downloadAnchor.download = 'finpath_user_data.json';
       document.body.appendChild(downloadAnchor);
       downloadAnchor.click();
       downloadAnchor.remove();
+      URL.revokeObjectURL(url);
     } catch (err) {
-      console.error('Error exporting user data:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to export user data.');
     }
   };
 
   const handleDeleteAccount = async () => {
     try {
       setDeleting(true);
+      setErrorMsg(null);
       await api.deleteAccount();
       logout();
       navigate('/');
     } catch (err) {
-      console.error('Error deleting account:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to delete account.');
     } finally {
       setDeleting(false);
     }
   };
 
-  if (loading || !profile || !finProfile) {
+  if (loading) {
     return (
       <div className="min-h-screen py-20 px-4 max-w-7xl mx-auto flex items-center justify-center">
         <div className="flex flex-col items-center gap-2">
           <div className="w-8 h-8 border-3 border-[#C74634] border-t-transparent rounded-full animate-spin" />
           <p className="text-xs text-[#79675E]">Loading settings...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!profile || !finProfile) {
+    return (
+      <div className="min-h-screen py-16 px-4 max-w-xl mx-auto text-center">
+        <div className="bg-[#FFF9F1] rounded-3xl p-8 border border-[#E5D8CB] shadow-soft space-y-4">
+          <AlertCircle className="w-10 h-10 text-[#C74634] mx-auto" />
+          <h2 className="font-display text-2xl font-bold text-[#49362E]">Unable to Load Settings</h2>
+          <p className="text-xs text-[#79675E]">{errorMsg || 'Please retry loading your profile settings.'}</p>
+          <button
+            type="button"
+            onClick={fetchSettings}
+            className="px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-[#C74634] hover:bg-[#9E3529]"
+          >
+            Try Again
+          </button>
         </div>
       </div>
     );
@@ -125,6 +171,18 @@ export const SettingsPage: React.FC = () => {
           </span>
         )}
       </div>
+
+      {errorMsg && (
+        <div className="p-3.5 rounded-2xl bg-[#F4E2D9] border border-[#C74634]/40 text-xs font-medium text-[#9E3529] flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {errorMsg}
+          </span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="font-bold hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <form onSubmit={handleSaveAll} className="space-y-6">
         {/* Profile Details */}
@@ -177,6 +235,42 @@ export const SettingsPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                State / Region
+              </label>
+              <input
+                type="text"
+                value={profile.stateRegion || ''}
+                onChange={(e) => setProfile({ ...profile, stateRegion: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                Employment Status
+              </label>
+              <input
+                type="text"
+                value={profile.educationEmploymentStatus || ''}
+                onChange={(e) => setProfile({ ...profile, educationEmploymentStatus: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                Occupation / Field
+              </label>
+              <input
+                type="text"
+                value={profile.occupation || ''}
+                onChange={(e) => setProfile({ ...profile, occupation: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
                 Available Hours / Week
               </label>
               <input
@@ -187,6 +281,25 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setProfile({ ...profile, availableHoursPerWeek: Number(e.target.value) })}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                Preferred Income Model
+              </label>
+              <select
+                value={profile.preferredIncomeModel || 'FREELANCING'}
+                onChange={(e) => setProfile({ ...profile, preferredIncomeModel: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              >
+                <option value="FREELANCING">Freelancing</option>
+                <option value="EMPLOYMENT">Employment / Upskilling</option>
+                <option value="LOCAL_SERVICES">Local Services</option>
+                <option value="DIGITAL_PRODUCTS">Digital Products</option>
+                <option value="SMALL_BUSINESS">Small Business</option>
+                <option value="SAAS">SaaS</option>
+                <option value="UNDECIDED">Undecided</option>
+              </select>
             </div>
 
             <div className="sm:col-span-2">
@@ -206,7 +319,7 @@ export const SettingsPage: React.FC = () => {
         {/* Financial Baseline Numbers */}
         <div className="bg-[#FFF9F1] rounded-3xl p-6 sm:p-8 border border-[#E5D8CB] shadow-soft space-y-4">
           <h2 className="font-display text-xl font-bold text-[#49362E] flex items-center gap-2">
-            <IndianRupee className="w-5 h-5 text-[#C74634]" />
+            <DollarSign className="w-5 h-5 text-[#C74634]" />
             Financial Baseline Numbers
           </h2>
 
@@ -262,22 +375,106 @@ export const SettingsPage: React.FC = () => {
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
               />
             </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                Other Recurring Income (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={finProfile.otherRecurringIncome || 0}
+                onChange={(e) => setFinProfile({ ...finProfile, otherRecurringIncome: Number(e.target.value) })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                Monthly Debt Repayments (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={finProfile.monthlyDebtRepayments || 0}
+                onChange={(e) => setFinProfile({ ...finProfile, monthlyDebtRepayments: Number(e.target.value) })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                Available Startup Budget (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={finProfile.availableStartupBudget || 0}
+                onChange={(e) => setFinProfile({ ...finProfile, availableStartupBudget: Number(e.target.value) })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              />
+            </div>
+
+            <div className="sm:col-span-2 p-3 rounded-xl bg-[#F6E9D8] border border-[#E5D8CB] flex items-center gap-2.5 text-xs">
+              <input
+                type="checkbox"
+                id="settingsDebtIncluded"
+                checked={Boolean(finProfile.debtIncludedInExpenses)}
+                onChange={(e) => setFinProfile({ ...finProfile, debtIncludedInExpenses: e.target.checked })}
+                className="w-4 h-4 accent-[#C74634]"
+              />
+              <label htmlFor="settingsDebtIncluded" className="text-[#49362E] font-medium cursor-pointer">
+                Debt repayments are already included in monthly essential or discretionary expenses above
+              </label>
+            </div>
           </div>
         </div>
 
-        {/* Brand Theme Preference */}
-        <div className="bg-[#FFF9F1] rounded-3xl p-6 sm:p-8 border border-[#E5D8CB] shadow-soft space-y-3">
+        {/* Brand Theme & Privacy Preferences */}
+        <div className="bg-[#FFF9F1] rounded-3xl p-6 sm:p-8 border border-[#E5D8CB] shadow-soft space-y-4">
           <h2 className="font-display text-xl font-bold text-[#49362E] flex items-center gap-2">
             <Palette className="w-5 h-5 text-[#C74634]" />
-            Appearance & Brand Theme
+            Appearance & Privacy Controls
           </h2>
           <p className="text-xs text-[#79675E]">
             FinPath defaults to the signature Terracotta-Red & Warm-Cream palette designed for a warm, human, and professional fintech feel.
           </p>
-          <div className="flex items-center gap-3 pt-2">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#F4E2D9] border border-[#D9A28F] text-xs font-bold text-[#9E3529]">
-              <span className="w-3.5 h-3.5 rounded-full bg-[#C74634]" />
-              Signature Terracotta Warm (Active)
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                Theme Preference
+              </label>
+              <select
+                value={settings.theme || 'terracotta-warm'}
+                onChange={(e) => setSettings({ ...settings, theme: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              >
+                <option value="terracotta-warm">Signature Terracotta Warm (Default)</option>
+                <option value="terracotta-ivory">High-Contrast Warm Ivory</option>
+                <option value="sage-calm">Balanced Sage & Cream Accent</option>
+              </select>
+            </div>
+
+            <div className="flex flex-col justify-center gap-2.5 text-xs">
+              <label className="flex items-center gap-2 cursor-pointer text-[#49362E] font-medium">
+                <input
+                  type="checkbox"
+                  checked={settings.emailNotifications}
+                  onChange={(e) => setSettings({ ...settings, emailNotifications: e.target.checked })}
+                  className="w-4 h-4 accent-[#C74634]"
+                />
+                Milestone reminder notifications
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer text-[#49362E] font-medium">
+                <input
+                  type="checkbox"
+                  checked={settings.privacyMode}
+                  onChange={(e) => setSettings({ ...settings, privacyMode: e.target.checked })}
+                  className="w-4 h-4 accent-[#C74634]"
+                />
+                Privacy mode (hide non-essential community metrics)
+              </label>
             </div>
           </div>
         </div>

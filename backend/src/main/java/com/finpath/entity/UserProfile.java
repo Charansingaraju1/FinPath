@@ -55,6 +55,21 @@ public class UserProfile {
     @Column(name = "onboarding_completed")
     private Boolean onboardingCompleted = false;
 
+    @Column(name = "experienced_problems", columnDefinition = "TEXT")
+    private String experiencedProblems;
+
+    @Column(name = "noticed_problems", columnDefinition = "TEXT")
+    private String noticedProblems;
+
+    @Column(name = "target_customer_group")
+    private String targetCustomerGroup;
+
+    @Column(name = "realistic_solution", columnDefinition = "TEXT")
+    private String realisticSolution;
+
+    @Column(name = "spoken_with_customers")
+    private Boolean spokenWithCustomers = false;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -116,6 +131,21 @@ public class UserProfile {
 
     public Boolean getOnboardingCompleted() { return onboardingCompleted; }
     public void setOnboardingCompleted(Boolean onboardingCompleted) { this.onboardingCompleted = onboardingCompleted; }
+
+    public String getExperiencedProblems() { return experiencedProblems; }
+    public void setExperiencedProblems(String experiencedProblems) { this.experiencedProblems = experiencedProblems; }
+
+    public String getNoticedProblems() { return noticedProblems; }
+    public void setNoticedProblems(String noticedProblems) { this.noticedProblems = noticedProblems; }
+
+    public String getTargetCustomerGroup() { return targetCustomerGroup; }
+    public void setTargetCustomerGroup(String targetCustomerGroup) { this.targetCustomerGroup = targetCustomerGroup; }
+
+    public String getRealisticSolution() { return realisticSolution; }
+    public void setRealisticSolution(String realisticSolution) { this.realisticSolution = realisticSolution; }
+
+    public Boolean getSpokenWithCustomers() { return spokenWithCustomers; }
+    public void setSpokenWithCustomers(Boolean spokenWithCustomers) { this.spokenWithCustomers = spokenWithCustomers; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

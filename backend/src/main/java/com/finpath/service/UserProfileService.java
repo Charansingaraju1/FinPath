@@ -42,12 +42,17 @@ public class UserProfileService {
         if (dto.getWillingnessToLearn() != null) profile.setWillingnessToLearn(dto.getWillingnessToLearn());
         if (dto.getPreferredIncomeModel() != null) profile.setPreferredIncomeModel(dto.getPreferredIncomeModel());
         if (dto.getOnboardingCompleted() != null) profile.setOnboardingCompleted(dto.getOnboardingCompleted());
+        if (dto.getExperiencedProblems() != null) profile.setExperiencedProblems(dto.getExperiencedProblems());
+        if (dto.getNoticedProblems() != null) profile.setNoticedProblems(dto.getNoticedProblems());
+        if (dto.getTargetCustomerGroup() != null) profile.setTargetCustomerGroup(dto.getTargetCustomerGroup());
+        if (dto.getRealisticSolution() != null) profile.setRealisticSolution(dto.getRealisticSolution());
+        if (dto.getSpokenWithCustomers() != null) profile.setSpokenWithCustomers(dto.getSpokenWithCustomers());
 
         profile = profileRepository.save(profile);
         return mapToDto(profile);
     }
 
-    private UserProfileDto mapToDto(UserProfile profile) {
+    public UserProfileDto mapToDto(UserProfile profile) {
         UserProfileDto dto = new UserProfileDto();
         dto.setDisplayName(profile.getDisplayName());
         dto.setAgeRange(profile.getAgeRange());
@@ -63,6 +68,11 @@ public class UserProfileService {
         dto.setWillingnessToLearn(profile.getWillingnessToLearn());
         dto.setPreferredIncomeModel(profile.getPreferredIncomeModel());
         dto.setOnboardingCompleted(profile.getOnboardingCompleted());
+        dto.setExperiencedProblems(profile.getExperiencedProblems());
+        dto.setNoticedProblems(profile.getNoticedProblems());
+        dto.setTargetCustomerGroup(profile.getTargetCustomerGroup());
+        dto.setRealisticSolution(profile.getRealisticSolution());
+        dto.setSpokenWithCustomers(profile.getSpokenWithCustomers());
         return dto;
     }
 }

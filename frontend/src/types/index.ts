@@ -21,6 +21,18 @@ export interface UserProfile {
   willingnessToLearn?: boolean;
   preferredIncomeModel?: string;
   onboardingCompleted?: boolean;
+  experiencedProblems?: string;
+  noticedProblems?: string;
+  targetCustomerGroup?: string;
+  realisticSolution?: string;
+  spokenWithCustomers?: boolean;
+}
+
+export interface UserSettings {
+  theme: string;
+  emailNotifications: boolean;
+  privacyMode: boolean;
+  updatedAt?: string;
 }
 
 export interface FinancialProfile {

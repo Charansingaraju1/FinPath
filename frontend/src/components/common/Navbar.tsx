@@ -27,7 +27,7 @@ export const Navbar: React.FC = () => {
           </div>
 
           {/* Desktop Navigation Links */}
-          <nav className="hidden md:flex items-center gap-7">
+          <nav className="hidden lg:flex items-center gap-5 xl:gap-7">
             {!isAuthenticated ? (
               <>
                 <Link
@@ -38,25 +38,17 @@ export const Navbar: React.FC = () => {
                 >
                   Home
                 </Link>
-                <a
-                  href="/#how-it-works"
+                <Link
+                  to="/#how-it-works"
                   className="text-sm font-medium text-[#49362E] hover:text-[#C74634] transition-colors"
                 >
                   How It Works
-                </a>
-                <a
-                  href="/#features"
+                </Link>
+                <Link
+                  to="/#features"
                   className="text-sm font-medium text-[#49362E] hover:text-[#C74634] transition-colors"
                 >
                   Features
-                </a>
-                <Link
-                  to="/services"
-                  className={`text-sm font-medium transition-colors hover:text-[#C74634] ${
-                    isActive('/services') ? 'text-[#C74634] font-semibold' : 'text-[#49362E]'
-                  }`}
-                >
-                  Services
                 </Link>
                 <Link
                   to="/opportunities"
@@ -74,12 +66,12 @@ export const Navbar: React.FC = () => {
                 >
                   Calculator
                 </Link>
-                <a
-                  href="/#trust"
+                <Link
+                  to="/#trust"
                   className="text-sm font-medium text-[#49362E] hover:text-[#C74634] transition-colors"
                 >
                   About
-                </a>
+                </Link>
               </>
             ) : (
               <>
@@ -153,7 +145,7 @@ export const Navbar: React.FC = () => {
           </nav>
 
           {/* Desktop Right Action Buttons */}
-          <div className="hidden md:flex items-center gap-4">
+          <div className="hidden lg:flex items-center gap-4">
             {!isAuthenticated ? (
               <>
                 <Link
@@ -192,7 +184,7 @@ export const Navbar: React.FC = () => {
           </div>
 
           {/* Mobile menu button */}
-          <div className="md:hidden flex items-center">
+          <div className="lg:hidden flex items-center">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="p-2 rounded-lg text-[#49362E] hover:bg-[#F4E2D9] transition-colors focus:outline-hidden"
@@ -206,7 +198,7 @@ export const Navbar: React.FC = () => {
 
       {/* Mobile menu dropdown */}
       {mobileMenuOpen && (
-        <div className="md:hidden bg-[#FBF5EC] border-b border-[#E5D8CB] px-4 pt-3 pb-6 space-y-3">
+        <div className="lg:hidden bg-[#FBF5EC] border-b border-[#E5D8CB] px-4 pt-3 pb-6 space-y-3">
           {!isAuthenticated ? (
             <>
               <Link
@@ -216,20 +208,20 @@ export const Navbar: React.FC = () => {
               >
                 Home
               </Link>
-              <a
-                href="/#how-it-works"
+              <Link
+                to="/#how-it-works"
                 onClick={() => setMobileMenuOpen(false)}
                 className="block px-3 py-2 rounded-md text-base font-medium text-[#49362E] hover:bg-[#F4E2D9]"
               >
                 How It Works
-              </a>
-              <a
-                href="/#features"
+              </Link>
+              <Link
+                to="/#features"
                 onClick={() => setMobileMenuOpen(false)}
                 className="block px-3 py-2 rounded-md text-base font-medium text-[#49362E] hover:bg-[#F4E2D9]"
               >
                 Features
-              </a>
+              </Link>
               <Link
                 to="/opportunities"
                 onClick={() => setMobileMenuOpen(false)}
@@ -243,13 +235,6 @@ export const Navbar: React.FC = () => {
                 className="block px-3 py-2 rounded-md text-base font-medium text-[#49362E] hover:bg-[#F4E2D9]"
               >
                 Calculator
-              </Link>
-              <Link
-                to="/services"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block px-3 py-2 rounded-md text-base font-medium text-[#49362E] hover:bg-[#F4E2D9]"
-              >
-                Services
               </Link>
               <div className="pt-4 flex flex-col gap-2">
                 <Link

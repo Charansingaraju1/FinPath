@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Opportunity, OpportunityCategory } from '../types';
 import { Modal } from '../components/common/Modal';
 import { formatCurrency } from '../utils/formatters';
@@ -14,21 +14,26 @@ import {
   Plus,
   Scale,
   Sparkles,
-  Compass
+  Compass,
+  AlertCircle
 } from 'lucide-react';
 
 export const OpportunitiesPage: React.FC = () => {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
+
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [categories, setCategories] = useState<OpportunityCategory[]>([]);
   const [loading, setLoading] = useState(true);
+  const [bannerMsg, setBannerMsg] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<number | undefined>();
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('');
+  const [selectedModel, setSelectedModel] = useState<string>('');
+  const [maxBudget, setMaxBudget] = useState<string>('');
 
   // Comparison
   const [selectedForComparison, setSelectedForComparison] = useState<number[]>([]);
@@ -38,17 +43,22 @@ export const OpportunitiesPage: React.FC = () => {
   // Submit problem modal
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newTarget, setNewTarget] = useState('');
   const [newSolution, setNewSolution] = useState('');
   const [newSkills, setNewSkills] = useState('');
-  const [newCostMin, setNewCostMin] = useState<number>(2000);
-  const [newCostMax, setNewCostMax] = useState<number>(15000);
+  const [newCategoryId, setNewCategoryId] = useState<number | undefined>();
+  const [newDifficulty, setNewDifficulty] = useState<'EASY' | 'MEDIUM' | 'HARD'>('MEDIUM');
+  const [newBusinessModel, setNewBusinessModel] = useState('SERVICE');
+  const [newCostMin, setNewCostMin] = useState<number>(0);
+  const [newCostMax, setNewCostMax] = useState<number>(5000);
 
   const fetchOpportunities = useCallback(async () => {
     try {
       setLoading(true);
+      setBannerMsg(null);
       const [opps, cats] = await Promise.all([
         api.searchOpportunities({
           query: searchQuery,
@@ -61,42 +71,18 @@ export const OpportunitiesPage: React.FC = () => {
       setOpportunities(opps);
       setCategories(cats);
     } catch (err) {
-      console.error('Error fetching opportunities:', err);
+      setBannerMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to load opportunities right now.',
+      });
     } finally {
       setLoading(false);
     }
   }, [searchQuery, selectedCategory, selectedDifficulty, selectedStatus]);
 
   useEffect(() => {
-    let ignore = false;
-    const load = async () => {
-      try {
-        const [opps, cats] = await Promise.all([
-          api.searchOpportunities({
-            query: searchQuery,
-            categoryId: selectedCategory,
-            difficulty: selectedDifficulty || undefined,
-            validationStatus: selectedStatus || undefined,
-          }),
-          api.getCategories(),
-        ]);
-        if (!ignore) {
-          setOpportunities(opps);
-          setCategories(cats);
-        }
-      } catch (err) {
-        console.error('Error fetching opportunities:', err);
-      } finally {
-        if (!ignore) {
-          setLoading(false);
-        }
-      }
-    };
-    load();
-    return () => {
-      ignore = true;
-    };
-  }, [searchQuery, selectedCategory, selectedDifficulty, selectedStatus]);
+    fetchOpportunities();
+  }, [fetchOpportunities]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,16 +91,54 @@ export const OpportunitiesPage: React.FC = () => {
 
   const handleToggleBookmark = async (id: number) => {
     if (!isAuthenticated) {
-      navigate('/login');
+      setBannerMsg({
+        type: 'info',
+        text: 'Sign in or register to bookmark opportunities to your personal dashboard.',
+      });
       return;
     }
     try {
+      setBannerMsg(null);
       await api.toggleSaveOpportunity(id);
       setOpportunities((prev) =>
         prev.map((o) => (o.id === id ? { ...o, isSavedByCurrentUser: !o.isSavedByCurrentUser } : o))
       );
     } catch (err) {
-      console.error('Error saving opportunity:', err);
+      setBannerMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update saved status.',
+      });
+    }
+  };
+
+  const handleToggleCompare = (id: number) => {
+    if (selectedForComparison.includes(id)) {
+      setSelectedForComparison(selectedForComparison.filter((item) => item !== id));
+    } else {
+      if (selectedForComparison.length >= 3) {
+        setBannerMsg({
+          type: 'info',
+          text: 'You can compare a maximum of 3 opportunities simultaneously.',
+        });
+        return;
+      }
+      setBannerMsg(null);
+      setSelectedForComparison([...selectedForComparison, id]);
+    }
+  };
+
+  const openComparisonModal = async () => {
+    if (selectedForComparison.length === 0) return;
+    try {
+      setBannerMsg(null);
+      const data = await api.compareOpportunities(selectedForComparison);
+      setComparedOpps(data);
+      setComparisonModalOpen(true);
+    } catch (err) {
+      setBannerMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to load opportunity comparison.',
+      });
     }
   };
 
@@ -123,42 +147,28 @@ export const OpportunitiesPage: React.FC = () => {
       navigate('/login');
       return;
     }
+    setSubmitError('');
     setSubmitModalOpen(true);
-  };
-
-  const handleToggleCompare = (id: number) => {
-    if (selectedForComparison.includes(id)) {
-      setSelectedForComparison(selectedForComparison.filter((item) => item !== id));
-    } else {
-      if (selectedForComparison.length >= 3) {
-        alert('You can compare a maximum of 3 opportunities simultaneously.');
-        return;
-      }
-      setSelectedForComparison([...selectedForComparison, id]);
-    }
-  };
-
-  const openComparisonModal = async () => {
-    if (selectedForComparison.length === 0) return;
-    try {
-      const data = await api.compareOpportunities(selectedForComparison);
-      setComparedOpps(data);
-      setComparisonModalOpen(true);
-    } catch (err) {
-      console.error('Error comparing opportunities:', err);
-    }
   };
 
   const handleProblemSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError('');
+    if (newCostMin < 0 || newCostMax < newCostMin) {
+      setSubmitError('Estimated max cost must be greater than or equal to minimum cost.');
+      return;
+    }
     try {
       setSubmitting(true);
       await api.submitOpportunity({
-        title: newTitle,
-        description: newDesc,
-        targetCustomer: newTarget,
-        potentialSolution: newSolution,
-        requiredSkills: newSkills,
+        categoryId: newCategoryId,
+        title: newTitle.trim(),
+        description: newDesc.trim(),
+        targetCustomer: newTarget.trim(),
+        potentialSolution: newSolution.trim(),
+        requiredSkills: newSkills.trim(),
+        difficulty: newDifficulty,
+        businessModel: newBusinessModel,
         initialCostMin: newCostMin,
         initialCostMax: newCostMax,
       });
@@ -168,13 +178,37 @@ export const OpportunitiesPage: React.FC = () => {
       setNewTarget('');
       setNewSolution('');
       setNewSkills('');
+      setNewCategoryId(undefined);
+      setNewCostMin(0);
+      setNewCostMax(5000);
       fetchOpportunities();
     } catch (err) {
-      console.error('Error submitting problem:', err);
+      setSubmitError(err instanceof Error ? err.message : 'Error submitting problem.');
     } finally {
       setSubmitting(false);
     }
   };
+
+  const MODEL_KEYWORDS: Record<string, string[]> = {
+    SERVICE: ['service'],
+    PRODUCT: ['product'],
+    FREELANCING: ['freelanc'],
+    LOCAL_BUSINESS: ['local', 'retail', 'salon'],
+    TUTORING: ['tutor', 'education'],
+    SAAS: ['saas'],
+  };
+
+  const filteredOpportunities = opportunities.filter((opp) => {
+    if (selectedModel) {
+      const modelLower = (opp.businessModel || '').toLowerCase();
+      const targetLower = (opp.targetCustomer || '').toLowerCase();
+      const keywords = MODEL_KEYWORDS[selectedModel] || [selectedModel.toLowerCase()];
+      const matches = opp.businessModel === selectedModel || keywords.some((k) => modelLower.includes(k) || (selectedModel === 'LOCAL_BUSINESS' && targetLower.includes(k)));
+      if (!matches) return false;
+    }
+    if (maxBudget !== '' && Number(opp.initialCostMin) > Number(maxBudget)) return false;
+    return true;
+  });
 
   return (
     <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto text-left space-y-8">
@@ -209,6 +243,33 @@ export const OpportunitiesPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {bannerMsg && (
+        <div
+          className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-xs font-medium ${
+            bannerMsg.type === 'error'
+              ? 'bg-[#F4E2D9] border-[#C74634]/40 text-[#9E3529]'
+              : 'bg-[#FFF9F1] border-[#E7BFA9] text-[#49362E]'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-[#C74634]" />
+            {bannerMsg.text}
+            {!isAuthenticated && bannerMsg.type === 'info' && (
+              <Link to="/login" className="underline font-bold text-[#C74634] ml-1">
+                Log in now
+              </Link>
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => setBannerMsg(null)}
+            className="text-xs font-bold hover:underline shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Search & Filter Bar */}
       <div className="bg-[#FFF9F1] rounded-2xl p-4 sm:p-5 border border-[#E5D8CB] shadow-soft space-y-4">
@@ -273,12 +334,42 @@ export const OpportunitiesPage: React.FC = () => {
             <option value="READY_TO_BUILD">Ready to Build</option>
           </select>
 
-          {(selectedCategory || selectedDifficulty || selectedStatus || searchQuery) && (
+          <select
+            value={selectedModel}
+            onChange={(e) => setSelectedModel(e.target.value)}
+            aria-label="Filter by business model"
+            className="px-3 py-1.5 rounded-lg border border-[#E5D8CB] bg-white text-[#49362E] focus:outline-hidden"
+          >
+            <option value="">All Models</option>
+            <option value="SERVICE">Service</option>
+            <option value="PRODUCT">Product</option>
+            <option value="FREELANCING">Freelancing</option>
+            <option value="LOCAL_BUSINESS">Local Business</option>
+            <option value="TUTORING">Tutoring</option>
+            <option value="SAAS">SaaS / Software</option>
+          </select>
+
+          <select
+            value={maxBudget}
+            onChange={(e) => setMaxBudget(e.target.value)}
+            aria-label="Filter by startup cost"
+            className="px-3 py-1.5 rounded-lg border border-[#E5D8CB] bg-white text-[#49362E] focus:outline-hidden"
+          >
+            <option value="">Any Startup Cost</option>
+            <option value="2000">Under ₹2,000</option>
+            <option value="10000">Under ₹10,000</option>
+            <option value="25000">Under ₹25,000</option>
+            <option value="50000">Under ₹50,000</option>
+          </select>
+
+          {(selectedCategory || selectedDifficulty || selectedStatus || selectedModel || maxBudget || searchQuery) && (
             <button
               onClick={() => {
                 setSelectedCategory(undefined);
                 setSelectedDifficulty('');
                 setSelectedStatus('');
+                setSelectedModel('');
+                setMaxBudget('');
                 setSearchQuery('');
               }}
               className="text-xs text-[#C74634] font-semibold hover:underline ml-auto"
@@ -295,9 +386,9 @@ export const OpportunitiesPage: React.FC = () => {
           <div className="w-8 h-8 border-3 border-[#C74634] border-t-transparent rounded-full animate-spin mx-auto mb-2" />
           <p className="text-xs text-[#79675E]">Finding matching opportunities...</p>
         </div>
-      ) : opportunities.length > 0 ? (
+      ) : filteredOpportunities.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {opportunities.map((opp) => {
+          {filteredOpportunities.map((opp) => {
             const isCompared = selectedForComparison.includes(opp.id);
 
             return (
@@ -477,6 +568,12 @@ export const OpportunitiesPage: React.FC = () => {
             Notice a friction point in a local business, student life, or workplace? Record it here to validate demand before building.
           </p>
 
+          {submitError && (
+            <div className="p-3 rounded-xl bg-[#F4E2D9] border border-[#C74634]/40 text-xs font-medium text-[#9E3529]">
+              {submitError}
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
               Problem Title
@@ -545,6 +642,55 @@ export const OpportunitiesPage: React.FC = () => {
               placeholder="e.g. Zapier automation, accounting software setup"
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                Category
+              </label>
+              <select
+                value={newCategoryId || ''}
+                onChange={(e) => setNewCategoryId(e.target.value ? Number(e.target.value) : undefined)}
+                className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              >
+                <option value="">General</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                Difficulty
+              </label>
+              <select
+                value={newDifficulty}
+                onChange={(e) => setNewDifficulty(e.target.value as 'EASY' | 'MEDIUM' | 'HARD')}
+                className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              >
+                <option value="EASY">Easy</option>
+                <option value="MEDIUM">Medium</option>
+                <option value="HARD">Hard</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+                Model
+              </label>
+              <select
+                value={newBusinessModel}
+                onChange={(e) => setNewBusinessModel(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+              >
+                <option value="SERVICE">Service</option>
+                <option value="FREELANCING">Freelancing</option>
+                <option value="LOCAL_BUSINESS">Local Business</option>
+                <option value="TUTORING">Tutoring</option>
+                <option value="PRODUCT">Product</option>
+                <option value="SAAS">SaaS / Software</option>
+              </select>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

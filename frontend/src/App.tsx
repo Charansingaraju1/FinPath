@@ -91,6 +91,7 @@ function App() {
                 }
               />
               <Route path="/opportunities" element={<OpportunitiesPage />} />
+              <Route path="/opportunities/:id" element={<OpportunityDetailPage />} />
               <Route path="/calculator" element={<RevenueCalculatorPage />} />
               <Route path="/services" element={<ServicesPage />} />
               <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
@@ -98,14 +99,6 @@ function App() {
               <Route path="/security" element={<SecurityPracticesPage />} />
 
               {/* Protected User Routes */}
-              <Route
-                path="/opportunities/:id"
-                element={
-                  <ProtectedRoute>
-                    <OpportunityDetailPage />
-                  </ProtectedRoute>
-                }
-              />
               <Route
                 path="/onboarding"
                 element={

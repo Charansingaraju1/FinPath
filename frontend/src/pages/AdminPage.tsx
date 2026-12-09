@@ -1,16 +1,30 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../services/api';
 import { Opportunity } from '../types';
-import { Shield } from 'lucide-react';
+import { Modal } from '../components/common/Modal';
+import {
+  Shield,
+  Plus,
+  AlertCircle
+} from 'lucide-react';
 
 export const AdminPage: React.FC = () => {
   const [metrics, setMetrics] = useState<Record<string, number>>({});
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadData = async () => {
+  // Add category modal
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [catName, setCatName] = useState('');
+  const [catSlug, setCatSlug] = useState('');
+  const [catDesc, setCatDesc] = useState('');
+  const [savingCat, setSavingCat] = useState(false);
+
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const [m, opps] = await Promise.all([
         api.getAdminMetrics(),
         api.getAllOpportunitiesAdmin(),
@@ -18,44 +32,46 @@ export const AdminPage: React.FC = () => {
       setMetrics(m);
       setOpportunities(opps);
     } catch (err) {
-      console.error('Error loading admin data:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load administration console data.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    let ignore = false;
-    const fetchAdminData = async () => {
-      try {
-        const [m, opps] = await Promise.all([
-          api.getAdminMetrics(),
-          api.getAllOpportunitiesAdmin(),
-        ]);
-        if (!ignore) {
-          setMetrics(m);
-          setOpportunities(opps);
-        }
-      } catch (err) {
-        console.error('Error loading admin data:', err);
-      } finally {
-        if (!ignore) {
-          setLoading(false);
-        }
-      }
-    };
-    fetchAdminData();
-    return () => {
-      ignore = true;
-    };
-  }, []);
+    loadData();
+  }, [loadData]);
 
   const handleToggleApproval = async (id: number) => {
     try {
+      setErrorMsg(null);
       await api.toggleOpportunityApproval(id);
-      loadData();
+      await loadData();
     } catch (err) {
-      console.error('Error toggling approval:', err);
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update opportunity status.');
+    }
+  };
+
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSavingCat(true);
+      setErrorMsg(null);
+      const slug = catSlug.trim() || catName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      await api.createCategoryAdmin({
+        name: catName.trim(),
+        slug,
+        description: catDesc.trim(),
+      });
+      setCatModalOpen(false);
+      setCatName('');
+      setCatSlug('');
+      setCatDesc('');
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create category.');
+    } finally {
+      setSavingCat(false);
     }
   };
 
@@ -73,18 +89,40 @@ export const AdminPage: React.FC = () => {
   return (
     <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto text-left space-y-8">
       {/* Header */}
-      <div className="pb-4 border-b border-[#E5D8CB]">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F4E2D9] text-xs font-semibold text-[#9E3529] mb-2">
-          <Shield className="w-3.5 h-3.5" />
-          ADMINISTRATION CONSOLE
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#E5D8CB]">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F4E2D9] text-xs font-semibold text-[#9E3529] mb-2">
+            <Shield className="w-3.5 h-3.5" />
+            ADMINISTRATION CONSOLE
+          </div>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#49362E]">
+            Platform Operations & Content Review
+          </h1>
+          <p className="text-sm text-[#79675E] mt-1">
+            Review user-submitted problems, manage opportunity catalog status, and inspect aggregate adoption metrics.
+          </p>
         </div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#49362E]">
-          Platform Operations & Content Review
-        </h1>
-        <p className="text-sm text-[#79675E] mt-1">
-          Review user-submitted problems, manage opportunity catalog status, and inspect aggregate adoption metrics.
-        </p>
+
+        <button
+          type="button"
+          onClick={() => setCatModalOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full font-semibold text-xs text-white bg-[#C74634] hover:bg-[#9E3529] shadow-xs"
+        >
+          <Plus className="w-4 h-4" /> Add Category
+        </button>
       </div>
+
+      {errorMsg && (
+        <div className="p-3.5 rounded-2xl bg-[#F4E2D9] border border-[#C74634]/40 text-xs font-medium text-[#9E3529] flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {errorMsg}
+          </span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="font-bold hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Aggregate Metrics Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -184,6 +222,68 @@ export const AdminPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <Modal
+        isOpen={catModalOpen}
+        onClose={() => setCatModalOpen(false)}
+        title="Add Opportunity Category"
+        maxWidth="sm"
+      >
+        <form onSubmit={handleCreateCategory} className="space-y-4 text-left">
+          <div>
+            <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+              Category Name
+            </label>
+            <input
+              type="text"
+              required
+              value={catName}
+              onChange={(e) => setCatName(e.target.value)}
+              placeholder="e.g. Healthcare Ops"
+              className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+              URL Slug (Optional)
+            </label>
+            <input
+              type="text"
+              value={catSlug}
+              onChange={(e) => setCatSlug(e.target.value)}
+              placeholder="e.g. healthcare-ops"
+              className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
+              Description
+            </label>
+            <textarea
+              rows={2}
+              value={catDesc}
+              onChange={(e) => setCatDesc(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
+            />
+          </div>
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#E5D8CB]">
+            <button
+              type="button"
+              onClick={() => setCatModalOpen(false)}
+              className="px-4 py-2 text-xs font-semibold text-[#79675E]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingCat}
+              className="px-5 py-2 rounded-full font-semibold text-xs text-white bg-[#C74634] hover:bg-[#9E3529]"
+            >
+              {savingCat ? 'Saving...' : 'Create Category'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };
