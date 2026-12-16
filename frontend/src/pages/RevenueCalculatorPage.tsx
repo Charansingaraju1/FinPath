@@ -74,9 +74,10 @@ export const RevenueCalculatorPage: React.FC = () => {
       }
     };
 
-    runCalc();
+    const timer = window.setTimeout(runCalc, 150);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [price, customers, variableCost, fixedExpenses, setupCosts, cac, conversionRate]);
 

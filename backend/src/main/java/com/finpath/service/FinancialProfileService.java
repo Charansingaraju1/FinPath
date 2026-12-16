@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 
 @Service
+@Transactional(readOnly = true)
 public class FinancialProfileService {
 
     private final FinancialProfileRepository financialProfileRepository;
@@ -18,6 +19,7 @@ public class FinancialProfileService {
         this.financialProfileRepository = financialProfileRepository;
     }
 
+    @Transactional
     public FinancialProfile getOrCreateProfile(User user) {
         return financialProfileRepository.findByUserId(user.getId())
                 .orElseGet(() -> financialProfileRepository.save(new FinancialProfile(user)));

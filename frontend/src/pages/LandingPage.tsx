@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../services/api';
 import { Modal } from '../components/common/Modal';
 import {
   ArrowRight,
@@ -22,10 +23,16 @@ import {
 
 export const LandingPage: React.FC = () => {
   const [demoModalOpen, setDemoModalOpen] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const { loginAsDemoUser, isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    api.warmUp();
+  }, []);
 
   useEffect(() => {
     if (location.hash) {
@@ -37,9 +44,17 @@ export const LandingPage: React.FC = () => {
   }, [location.hash]);
 
   const handleStartDemo = async () => {
-    setDemoModalOpen(false);
-    await loginAsDemoUser();
-    navigate('/dashboard');
+    setDemoError(null);
+    try {
+      setDemoLoading(true);
+      await loginAsDemoUser();
+      setDemoModalOpen(false);
+      navigate('/dashboard');
+    } catch (err: unknown) {
+      setDemoError(err instanceof Error ? err.message : 'Unable to launch demo session right now.');
+    } finally {
+      setDemoLoading(false);
+    }
   };
 
   const sampleOpportunities = [
@@ -639,18 +654,30 @@ export const LandingPage: React.FC = () => {
             </div>
           </div>
 
+          {demoError && (
+            <div role="alert" className="p-3 rounded-xl bg-[#F4E2D9] border border-[#C74634]/30 text-xs text-[#9E3529] font-medium">
+              {demoError}
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-3 pt-3">
             <button
-              onClick={() => setDemoModalOpen(false)}
+              type="button"
+              onClick={() => {
+                setDemoError(null);
+                setDemoModalOpen(false);
+              }}
               className="px-5 py-2.5 rounded-full font-semibold text-sm text-[#79675E] hover:text-[#49362E]"
             >
               Cancel
             </button>
             <button
+              type="button"
+              disabled={demoLoading}
               onClick={handleStartDemo}
-              className="px-6 py-2.5 rounded-full font-semibold text-sm text-white bg-[#C74634] hover:bg-[#9E3529] shadow-sm transition-all"
+              className="px-6 py-2.5 rounded-full font-semibold text-sm text-white bg-[#C74634] hover:bg-[#9E3529] disabled:opacity-60 shadow-sm transition-all"
             >
-              Launch Interactive Demo →
+              {demoLoading ? 'Launching Demo...' : 'Launch Interactive Demo →'}
             </button>
           </div>
         </div>

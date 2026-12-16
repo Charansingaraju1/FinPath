@@ -5,9 +5,14 @@ spring:
     active: dev
   jpa:
     open-in-view: false
+    properties:
+      hibernate.jdbc.batch_size: 20
 
 server:
   port: ${PORT:8080}
+  compression:
+    enabled: true
+    min-response-size: 1024
 
 finpath:
   jwt:
@@ -67,6 +72,10 @@ spring:
     driver-class-name: org.postgresql.Driver
     username: ${SPRING_DATASOURCE_USERNAME:${DB_USER:postgres}}
     password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:}}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 15000
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:

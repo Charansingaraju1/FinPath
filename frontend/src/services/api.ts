@@ -20,13 +20,28 @@ import {
   ChatStatus
 } from '../types';
 
-const API_BASE = (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/$/, '') : '') + '/api';
+const API_ROOT = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/$/, '') : '';
+const API_BASE = `${API_ROOT}/api`;
 
 class ApiService {
   private token: string | null = null;
+  private warmupPromise: Promise<void> | null = null;
 
   constructor() {
     this.token = localStorage.getItem('finpath_token');
+  }
+
+  /** Pre-warm remote cloud backend (no-op on local Vite proxy) so login does not absorb full cold-start wait */
+  warmUp(): void {
+    if (!API_ROOT || this.warmupPromise) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 35000);
+    this.warmupPromise = fetch(`${API_ROOT}/health`, { method: 'GET', signal: controller.signal })
+      .then(() => {})
+      .catch(() => {
+        this.warmupPromise = null;
+      })
+      .finally(() => window.clearTimeout(timer));
   }
 
   setToken(token: string | null) {
@@ -42,7 +57,7 @@ class ApiService {
     return this.token;
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  private async request<T>(endpoint: string, options: RequestInit = {}, timeoutMs = 25000): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
@@ -53,10 +68,27 @@ class ApiService {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
 
-    const response = await fetch(`${API_BASE}${endpoint}`, {
-      ...options,
-      headers,
-    });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE}${endpoint}`, {
+        ...options,
+        headers,
+        signal: options.signal ?? controller.signal,
+      });
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        const timeoutErr = new Error('Request timed out while waiting for the backend server. If the cloud server is waking up, wait a few seconds and try again.');
+        timeoutErr.name = 'NetworkTimeoutError';
+        throw timeoutErr;
+      }
+      const netErr = new Error('Unable to reach the FinPath backend server right now. Check your connection or try again shortly.');
+      netErr.name = 'NetworkConnectionError';
+      throw netErr;
+    } finally {
+      window.clearTimeout(timer);
+    }
 
     if (response.status === 401) {
       this.setToken(null);
@@ -85,26 +117,26 @@ class ApiService {
     return this.request<{ token: string; user: User }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(body),
-    });
+    }, 45000);
   }
 
   async login(body: { email: string; password: string }) {
     return this.request<{ token: string; user: User }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify(body),
-    });
+    }, 45000);
   }
 
   async demoLogin() {
     return this.request<{ token: string; user: User }>('/auth/demo', {
       method: 'POST',
-    });
+    }, 45000);
   }
 
   async adminDemoLogin() {
     return this.request<{ token: string; user: User }>('/auth/admin-demo', {
       method: 'POST',
-    });
+    }, 45000);
   }
 
   // User Profile
@@ -326,7 +358,16 @@ class ApiService {
     if (this.token) {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
-    const res = await fetch(`${API_BASE}/transactions/export`, { headers });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 30000);
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/transactions/export`, { headers, signal: controller.signal });
+    } catch {
+      throw new Error('CSV export timed out while contacting the server.');
+    } finally {
+      window.clearTimeout(timer);
+    }
     if (!res.ok) {
       throw new Error(`Failed to export CSV (status ${res.status})`);
     }

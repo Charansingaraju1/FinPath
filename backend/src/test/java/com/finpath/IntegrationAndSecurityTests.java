@@ -219,4 +219,29 @@ class IntegrationAndSecurityTests {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    @DisplayName("Mixed-case duplicate email registration is rejected cleanly and repeated demo logins succeed")
+    void testNormalizedDuplicateEmailAndFastDemoLogin() throws Exception {
+        String suffix = UUID.randomUUID().toString();
+        String lowerEmail = "casecheck-" + suffix + "@example.com";
+        registerUserAndGetToken(lowerEmail);
+
+        String dupPayload = objectMapper.writeValueAsString(Map.of(
+                "email", "  CaseCheck-" + suffix + "@EXAMPLE.COM ",
+                "password", "Password@123",
+                "displayName", "Dup User"
+        ));
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dupPayload))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/auth/demo"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.token").isNotEmpty());
+        mockMvc.perform(post("/api/auth/demo"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.email").value("alex.chen@finpath.demo"));
+    }
 }

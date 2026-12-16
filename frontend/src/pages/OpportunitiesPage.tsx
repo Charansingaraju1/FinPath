@@ -261,13 +261,24 @@ export const OpportunitiesPage: React.FC = () => {
               </Link>
             )}
           </span>
-          <button
-            type="button"
-            onClick={() => setBannerMsg(null)}
-            className="text-xs font-bold hover:underline shrink-0"
-          >
-            Dismiss
-          </button>
+          <div className="flex items-center gap-3 shrink-0">
+            {bannerMsg.type === 'error' && (
+              <button
+                type="button"
+                onClick={fetchOpportunities}
+                className="text-xs font-bold underline hover:text-[#49362E]"
+              >
+                Retry
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setBannerMsg(null)}
+              className="text-xs font-bold hover:underline"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 

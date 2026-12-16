@@ -39,7 +39,7 @@ export const Footer: React.FC = () => {
   };
 
   return (
-    <footer className="bg-[#F0E4D7] border-t border-[#E5D8CB] pt-16 pb-12 text-[#49362E]">
+    <footer className="bg-[#F0E4D7] border-t border-[#E5D8CB] pt-16 pb-20 sm:pb-14 text-[#49362E]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-10 pb-12 border-b border-[#E5D8CB]/80">
           {/* Brand info */}
@@ -120,7 +120,7 @@ export const Footer: React.FC = () => {
         </div>
 
         {/* Bottom copyright */}
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-[#79675E] gap-4">
+        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-[#79675E] gap-4 sm:pr-44">
           <p>© {CURRENT_YEAR} FinPath. All rights reserved.</p>
           <div className="flex items-center gap-6">
             <button

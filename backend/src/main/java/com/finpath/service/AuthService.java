@@ -76,12 +76,13 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        if (userRepository.existsByEmail(request.getEmail())) {
+        String normalizedEmail = request.getEmail().toLowerCase().trim();
+        if (userRepository.existsByEmail(normalizedEmail)) {
             throw new BadRequestException("An account with this email already exists");
         }
 
         User user = new User();
-        user.setEmail(request.getEmail().toLowerCase().trim());
+        user.setEmail(normalizedEmail);
         user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
         if ("admin@finpath.demo".equalsIgnoreCase(user.getEmail()) || user.getEmail().endsWith("@finpath.admin")) {
             user.setRole("ROLE_ADMIN");
@@ -109,6 +110,7 @@ public class AuthService {
         return new AuthResponse(token, userDto);
     }
 
+    @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
         User user = userRepository.findByEmail(request.getEmail().toLowerCase().trim())
                 .orElseThrow(() -> new BadRequestException("Invalid email or password"));
@@ -117,6 +119,10 @@ public class AuthService {
             throw new BadRequestException("Invalid email or password");
         }
 
+        return buildAuthResponse(user);
+    }
+
+    private AuthResponse buildAuthResponse(User user) {
         UserProfile profile = profileRepository.findByUserId(user.getId()).orElse(null);
         String displayName = profile != null && profile.getDisplayName() != null ? profile.getDisplayName() : user.getEmail();
         boolean onboardingDone = profile != null && Boolean.TRUE.equals(profile.getOnboardingCompleted());
@@ -136,15 +142,27 @@ public class AuthService {
     public AuthResponse getOrCreateDemoUser() {
         String email = "alex.chen@finpath.demo";
         String password = "password123";
-        User user;
-        if (!userRepository.existsByEmail(email)) {
+        User user = userRepository.findByEmail(email).orElse(null);
+        boolean newlyCreated = false;
+        if (user == null) {
             RegisterRequest req = new RegisterRequest();
             req.setEmail(email);
             req.setPassword(password);
             req.setDisplayName("Alex Chen");
             register(req);
+            user = userRepository.findByEmail(email).orElseThrow();
+            newlyCreated = true;
         }
-        user = userRepository.findByEmail(email).orElseThrow();
+
+        // Fast-path when demo user was already initialized cleanly on a previous call
+        UserProfile profile = profileRepository.findByUserId(user.getId()).orElse(null);
+        if (!newlyCreated && profile != null && Boolean.TRUE.equals(profile.getOnboardingCompleted())) {
+            List<FinancialGoal> fastGoals = goalRepository.findByUserIdOrderByDeadlineAsc(user.getId());
+            if (!fastGoals.isEmpty() && "INR".equals(fastGoals.get(0).getCurrency())
+                    && fastGoals.get(0).getTargetAmount().compareTo(new BigDecimal("20000.00")) >= 0) {
+                return buildAuthResponse(user);
+            }
+        }
 
         // Ensure realistic Indian Rupee financial profile
         FinancialProfile finProfile = financialProfileRepository.findByUserId(user.getId()).orElse(null);
@@ -190,7 +208,6 @@ public class AuthService {
         }
 
         // Mark onboarding completed & fill demo profile metadata if blank
-        UserProfile profile = profileRepository.findByUserId(user.getId()).orElse(null);
         if (profile != null) {
             boolean dirty = false;
             if (!Boolean.TRUE.equals(profile.getOnboardingCompleted())) {
@@ -272,26 +289,21 @@ public class AuthService {
             roadmapService.generateRoadmap(user, rmReq);
         }
 
-        LoginRequest req = new LoginRequest();
-        req.setEmail(email);
-        req.setPassword(password);
-        return login(req);
+        return buildAuthResponse(user);
     }
 
     @Transactional
     public AuthResponse getOrCreateAdminUser() {
         String email = "admin@finpath.demo";
         String password = "password123";
-        if (!userRepository.existsByEmail(email)) {
+        User admin = userRepository.findByEmail(email).orElse(null);
+        if (admin == null) {
             RegisterRequest req = new RegisterRequest();
             req.setEmail(email);
             req.setPassword(password);
             req.setDisplayName("Platform Administrator");
             return register(req);
         }
-        LoginRequest req = new LoginRequest();
-        req.setEmail(email);
-        req.setPassword(password);
-        return login(req);
+        return buildAuthResponse(admin);
     }
 }

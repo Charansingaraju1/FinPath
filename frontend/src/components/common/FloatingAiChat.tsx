@@ -51,11 +51,11 @@ export const FloatingAiChat: React.FC = () => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    // Fetch chat status on mount
+    if (!isOpen || status) return;
     api.getChatStatus()
       .then((res) => setStatus(res))
       .catch((err) => console.debug('Could not load chat status:', err));
-  }, []);
+  }, [isOpen, status]);
 
   useEffect(() => {
     if (isOpen && !isMinimized) {

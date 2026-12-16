@@ -5,6 +5,7 @@ import com.finpath.dto.GoalAssessmentDto;
 import com.finpath.entity.FinancialGoal;
 import com.finpath.entity.FinancialProfile;
 import com.finpath.entity.User;
+import com.finpath.exception.BadRequestException;
 import com.finpath.exception.ResourceNotFoundException;
 import com.finpath.repository.FinancialGoalRepository;
 import com.finpath.repository.FinancialProfileRepository;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
+@Transactional(readOnly = true)
 public class FinancialGoalService {
 
     private final FinancialGoalRepository goalRepository;
@@ -67,9 +69,18 @@ public class FinancialGoalService {
                 .orElseThrow(() -> new ResourceNotFoundException("Goal not found"));
 
         if (dto.getGoalType() != null) goal.setGoalType(dto.getGoalType());
-        if (dto.getTitle() != null) goal.setTitle(dto.getTitle());
-        if (dto.getTargetAmount() != null) goal.setTargetAmount(dto.getTargetAmount());
-        if (dto.getCurrentAllocated() != null) goal.setCurrentAllocated(dto.getCurrentAllocated());
+        if (dto.getTitle() != null) {
+            if (dto.getTitle().isBlank()) throw new BadRequestException("Goal title cannot be blank");
+            goal.setTitle(dto.getTitle().trim());
+        }
+        if (dto.getTargetAmount() != null) {
+            if (dto.getTargetAmount().compareTo(BigDecimal.ZERO) <= 0) throw new BadRequestException("Target amount must be positive");
+            goal.setTargetAmount(dto.getTargetAmount());
+        }
+        if (dto.getCurrentAllocated() != null) {
+            if (dto.getCurrentAllocated().compareTo(BigDecimal.ZERO) < 0) throw new BadRequestException("Allocated amount cannot be negative");
+            goal.setCurrentAllocated(dto.getCurrentAllocated());
+        }
         if (dto.getDeadline() != null) goal.setDeadline(dto.getDeadline());
         if (dto.getPriority() != null) goal.setPriority(dto.getPriority());
         if (dto.getCurrency() != null) goal.setCurrency(dto.getCurrency());

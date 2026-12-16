@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../services/api';
 import { Eye, EyeOff, Lock, Mail, User, ArrowRight, ShieldCheck } from 'lucide-react';
 
 export const RegisterPage: React.FC = () => {
@@ -10,9 +11,20 @@ export const RegisterPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [slowHint, setSlowHint] = useState(false);
 
   const { register } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    api.warmUp();
+  }, []);
+
+  useEffect(() => {
+    if (!submitting) return;
+    const timer = window.setTimeout(() => setSlowHint(true), 3500);
+    return () => window.clearTimeout(timer);
+  }, [submitting]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,12 +42,14 @@ export const RegisterPage: React.FC = () => {
 
     try {
       setSubmitting(true);
-      await register(email, password, displayName);
+      setSlowHint(false);
+      await register(email.trim(), password, displayName.trim());
       navigate('/onboarding');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Registration failed. Please check your details.');
     } finally {
       setSubmitting(false);
+      setSlowHint(false);
     }
   };
 
@@ -50,8 +64,14 @@ export const RegisterPage: React.FC = () => {
         </div>
 
         {error && (
-          <div className="mb-6 p-4 rounded-xl bg-[#F4E2D9] border border-[#C74634]/30 text-xs text-[#9E3529] font-medium leading-relaxed">
+          <div role="alert" className="mb-6 p-4 rounded-xl bg-[#F4E2D9] border border-[#C74634]/30 text-xs text-[#9E3529] font-medium leading-relaxed">
             {error}
+          </div>
+        )}
+
+        {slowHint && submitting && (
+          <div className="mb-4 p-3 rounded-xl bg-[#F6E9D8] border border-[#E5D8CB] text-xs text-[#79675E] leading-relaxed">
+            Connecting to the FinPath server — cloud instances waking from idle sleep may take up to ~30 seconds on the first request.
           </div>
         )}
 

@@ -94,7 +94,14 @@ public class SecurityConfig {
                 .map(String::trim)
                 .filter(origin -> !origin.isEmpty())
                 .collect(Collectors.toList());
-        configuration.setAllowedOrigins(origins.isEmpty() ? Arrays.asList("http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173") : origins);
+        if (origins.isEmpty()) {
+            origins.addAll(Arrays.asList("http://localhost:*", "http://127.0.0.1:*"));
+        }
+        // Allow Vercel alias/preview origins alongside configured primary origins
+        if (!origins.contains("https://frontend-*.vercel.app")) {
+            origins.add("https://frontend-*.vercel.app");
+        }
+        configuration.setAllowedOriginPatterns(origins);
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Requested-With", "Accept"));
         configuration.setAllowCredentials(true);
