@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
-@Transactional
+@Transactional(readOnly = true)
 public class UserSettingsService {
 
     private final UserSettingsRepository settingsRepository;
@@ -48,33 +48,44 @@ public class UserSettingsService {
         this.transactionService = transactionService;
     }
 
-    public UserSettings getSettings(User user) {
-        return settingsRepository.findByUserId(user.getId())
-                .orElseGet(() -> settingsRepository.save(new UserSettings(user)));
-    }
-
+    @Transactional
     public UserSettingsDto getSettingsDto(User user) {
-        return mapToDto(getSettings(user));
+        UserSettings settings = settingsRepository.findByUserId(user.getId())
+                .orElseGet(() -> settingsRepository.save(new UserSettings(user)));
+        return mapToDto(settings);
     }
 
     @Transactional
     public UserSettingsDto updateSettings(User user, String theme, Boolean emailNotifications, Boolean privacyMode) {
-        UserSettings settings = getSettings(user);
-        if (theme != null && !theme.isBlank()) settings.setTheme(theme);
+        UserSettings settings = settingsRepository.findByUserId(user.getId())
+                .orElseGet(() -> settingsRepository.save(new UserSettings(user)));
+        if (theme != null && !theme.isBlank()) settings.setTheme(theme.trim());
         if (emailNotifications != null) settings.setEmailNotifications(emailNotifications);
         if (privacyMode != null) settings.setPrivacyMode(privacyMode);
         return mapToDto(settingsRepository.save(settings));
     }
 
+    @Transactional
     public Map<String, Object> exportUserData(User user) {
         Map<String, Object> data = new HashMap<>();
-        data.put("user", Map.of("id", user.getId(), "email", user.getEmail(), "createdAt", user.getCreatedAt()));
-        data.put("profile", profileRepository.findByUserId(user.getId()).map(userProfileService::mapToDto).orElse(null));
-        data.put("financialProfile", financialProfileRepository.findByUserId(user.getId()).map(financialProfileService::mapToDto).orElse(null));
+        data.put("user", Map.of(
+                "id", user.getId(),
+                "email", user.getEmail(),
+                "role", user.getRole(),
+                "createdAt", user.getCreatedAt()
+        ));
+        data.put("profile", profileRepository.findByUserId(user.getId())
+                .map(userProfileService::mapToDto)
+                .orElse(null));
+        data.put("financialProfile", financialProfileRepository.findByUserId(user.getId())
+                .map(financialProfileService::mapToDto)
+                .orElse(null));
         data.put("goals", goalRepository.findByUserIdOrderByDeadlineAsc(user.getId()).stream()
-                .map(financialGoalService::mapToDto).collect(Collectors.toList()));
+                .map(financialGoalService::mapToDto)
+                .collect(Collectors.toList()));
         data.put("transactions", transactionRepository.findByUserIdOrderByTransactionDateDescCreatedAtDesc(user.getId()).stream()
-                .map(transactionService::mapToDto).collect(Collectors.toList()));
+                .map(transactionService::mapToDto)
+                .collect(Collectors.toList()));
         data.put("settings", getSettingsDto(user));
         return data;
     }
@@ -84,8 +95,9 @@ public class UserSettingsService {
         userRepository.delete(user);
     }
 
-    private UserSettingsDto mapToDto(UserSettings settings) {
+    public UserSettingsDto mapToDto(UserSettings settings) {
         UserSettingsDto dto = new UserSettingsDto();
+        dto.setId(settings.getId());
         dto.setTheme(settings.getTheme());
         dto.setEmailNotifications(settings.getEmailNotifications());
         dto.setPrivacyMode(settings.getPrivacyMode());

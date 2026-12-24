@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../services/api';
 import { Opportunity, OpportunityCategory } from '../types';
 import { Modal } from '../components/common/Modal';
 import { formatCurrency } from '../utils/formatters';
@@ -15,25 +15,24 @@ import {
   Scale,
   Sparkles,
   Compass,
-  AlertCircle
+  AlertCircle,
+  ArrowUpDown
 } from 'lucide-react';
 
 export const OpportunitiesPage: React.FC = () => {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
-
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [categories, setCategories] = useState<OpportunityCategory[]>([]);
   const [loading, setLoading] = useState(true);
-  const [bannerMsg, setBannerMsg] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  // Filters
+  // Filters & Sorting
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<number | undefined>();
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('');
-  const [selectedModel, setSelectedModel] = useState<string>('');
-  const [maxBudget, setMaxBudget] = useState<string>('');
+  const [sortBy, setSortBy] = useState<'FIT_DESC' | 'COST_ASC' | 'COST_DESC' | 'HOURS_ASC' | 'TITLE_ASC'>('FIT_DESC');
 
   // Comparison
   const [selectedForComparison, setSelectedForComparison] = useState<number[]>([]);
@@ -43,22 +42,18 @@ export const OpportunitiesPage: React.FC = () => {
   // Submit problem modal
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newTarget, setNewTarget] = useState('');
   const [newSolution, setNewSolution] = useState('');
   const [newSkills, setNewSkills] = useState('');
-  const [newCategoryId, setNewCategoryId] = useState<number | undefined>();
-  const [newDifficulty, setNewDifficulty] = useState<'EASY' | 'MEDIUM' | 'HARD'>('MEDIUM');
-  const [newBusinessModel, setNewBusinessModel] = useState('SERVICE');
-  const [newCostMin, setNewCostMin] = useState<number>(0);
-  const [newCostMax, setNewCostMax] = useState<number>(5000);
+  const [newCostMin, setNewCostMin] = useState<number>(2000);
+  const [newCostMax, setNewCostMax] = useState<number>(15000);
 
   const fetchOpportunities = useCallback(async () => {
     try {
       setLoading(true);
-      setBannerMsg(null);
+      setError(null);
       const [opps, cats] = await Promise.all([
         api.searchOpportunities({
           query: searchQuery,
@@ -70,19 +65,47 @@ export const OpportunitiesPage: React.FC = () => {
       ]);
       setOpportunities(opps);
       setCategories(cats);
-    } catch (err) {
-      setBannerMsg({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to load opportunities right now.',
-      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to load opportunities right now.');
     } finally {
       setLoading(false);
     }
   }, [searchQuery, selectedCategory, selectedDifficulty, selectedStatus]);
 
   useEffect(() => {
-    fetchOpportunities();
-  }, [fetchOpportunities]);
+    let ignore = false;
+    const load = async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const [opps, cats] = await Promise.all([
+          api.searchOpportunities({
+            query: searchQuery,
+            categoryId: selectedCategory,
+            difficulty: selectedDifficulty || undefined,
+            validationStatus: selectedStatus || undefined,
+          }),
+          api.getCategories(),
+        ]);
+        if (!ignore) {
+          setOpportunities(opps);
+          setCategories(cats);
+        }
+      } catch (err: unknown) {
+        if (!ignore) {
+          setError(err instanceof Error ? err.message : 'Unable to load opportunities right now.');
+        }
+      } finally {
+        if (!ignore) {
+          setLoading(false);
+        }
+      }
+    };
+    load();
+    return () => {
+      ignore = true;
+    };
+  }, [searchQuery, selectedCategory, selectedDifficulty, selectedStatus]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,38 +114,59 @@ export const OpportunitiesPage: React.FC = () => {
 
   const handleToggleBookmark = async (id: number) => {
     if (!isAuthenticated) {
-      setBannerMsg({
-        type: 'info',
-        text: 'Sign in or register to bookmark opportunities to your personal dashboard.',
-      });
+      navigate('/login');
       return;
     }
     try {
-      setBannerMsg(null);
+      setError(null);
       await api.toggleSaveOpportunity(id);
       setOpportunities((prev) =>
         prev.map((o) => (o.id === id ? { ...o, isSavedByCurrentUser: !o.isSavedByCurrentUser } : o))
       );
-    } catch (err) {
-      setBannerMsg({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to update saved status.',
-      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to save opportunity bookmark.');
     }
+  };
+
+  const sortedOpportunities = [...opportunities].sort((a, b) => {
+    if (sortBy === 'FIT_DESC') {
+      const fitA = a.userCalculatedFitScore || a.baseFitScore || 0;
+      const fitB = b.userCalculatedFitScore || b.baseFitScore || 0;
+      return fitB - fitA;
+    }
+    if (sortBy === 'COST_ASC') {
+      return (a.initialCostMin || 0) - (b.initialCostMin || 0);
+    }
+    if (sortBy === 'COST_DESC') {
+      return (b.initialCostMax || 0) - (a.initialCostMax || 0);
+    }
+    if (sortBy === 'HOURS_ASC') {
+      return (a.estimatedWeeklyHours || 0) - (b.estimatedWeeklyHours || 0);
+    }
+    if (sortBy === 'TITLE_ASC') {
+      return a.title.localeCompare(b.title);
+    }
+    return 0;
+  });
+
+  const handleOpenSubmitModal = () => {
+    if (!isAuthenticated) {
+      navigate('/login');
+      return;
+    }
+    setSubmitModalOpen(true);
   };
 
   const handleToggleCompare = (id: number) => {
     if (selectedForComparison.includes(id)) {
       setSelectedForComparison(selectedForComparison.filter((item) => item !== id));
+      setError(null);
     } else {
       if (selectedForComparison.length >= 3) {
-        setBannerMsg({
-          type: 'info',
-          text: 'You can compare a maximum of 3 opportunities simultaneously.',
-        });
+        setError('You can compare a maximum of 3 opportunities simultaneously.');
         return;
       }
-      setBannerMsg(null);
+      setError(null);
       setSelectedForComparison([...selectedForComparison, id]);
     }
   };
@@ -130,45 +174,30 @@ export const OpportunitiesPage: React.FC = () => {
   const openComparisonModal = async () => {
     if (selectedForComparison.length === 0) return;
     try {
-      setBannerMsg(null);
+      setError(null);
       const data = await api.compareOpportunities(selectedForComparison);
       setComparedOpps(data);
       setComparisonModalOpen(true);
-    } catch (err) {
-      setBannerMsg({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to load opportunity comparison.',
-      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to compare selected opportunities.');
     }
-  };
-
-  const handleOpenSubmitModal = () => {
-    if (!isAuthenticated) {
-      navigate('/login');
-      return;
-    }
-    setSubmitError('');
-    setSubmitModalOpen(true);
   };
 
   const handleProblemSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitError('');
-    if (newCostMin < 0 || newCostMax < newCostMin) {
-      setSubmitError('Estimated max cost must be greater than or equal to minimum cost.');
+    if (newCostMax < newCostMin) {
+      setError('Estimated maximum cost cannot be less than minimum cost.');
       return;
     }
     try {
       setSubmitting(true);
+      setError(null);
       await api.submitOpportunity({
-        categoryId: newCategoryId,
-        title: newTitle.trim(),
-        description: newDesc.trim(),
-        targetCustomer: newTarget.trim(),
-        potentialSolution: newSolution.trim(),
-        requiredSkills: newSkills.trim(),
-        difficulty: newDifficulty,
-        businessModel: newBusinessModel,
+        title: newTitle,
+        description: newDesc,
+        targetCustomer: newTarget,
+        potentialSolution: newSolution,
+        requiredSkills: newSkills,
         initialCostMin: newCostMin,
         initialCostMax: newCostMax,
       });
@@ -178,37 +207,13 @@ export const OpportunitiesPage: React.FC = () => {
       setNewTarget('');
       setNewSolution('');
       setNewSkills('');
-      setNewCategoryId(undefined);
-      setNewCostMin(0);
-      setNewCostMax(5000);
       fetchOpportunities();
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Error submitting problem.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to submit problem.');
     } finally {
       setSubmitting(false);
     }
   };
-
-  const MODEL_KEYWORDS: Record<string, string[]> = {
-    SERVICE: ['service'],
-    PRODUCT: ['product'],
-    FREELANCING: ['freelanc'],
-    LOCAL_BUSINESS: ['local', 'retail', 'salon'],
-    TUTORING: ['tutor', 'education'],
-    SAAS: ['saas'],
-  };
-
-  const filteredOpportunities = opportunities.filter((opp) => {
-    if (selectedModel) {
-      const modelLower = (opp.businessModel || '').toLowerCase();
-      const targetLower = (opp.targetCustomer || '').toLowerCase();
-      const keywords = MODEL_KEYWORDS[selectedModel] || [selectedModel.toLowerCase()];
-      const matches = opp.businessModel === selectedModel || keywords.some((k) => modelLower.includes(k) || (selectedModel === 'LOCAL_BUSINESS' && targetLower.includes(k)));
-      if (!matches) return false;
-    }
-    if (maxBudget !== '' && Number(opp.initialCostMin) > Number(maxBudget)) return false;
-    return true;
-  });
 
   return (
     <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto text-left space-y-8">
@@ -243,44 +248,6 @@ export const OpportunitiesPage: React.FC = () => {
           </button>
         </div>
       </div>
-
-      {bannerMsg && (
-        <div
-          className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-xs font-medium ${
-            bannerMsg.type === 'error'
-              ? 'bg-[#F4E2D9] border-[#C74634]/40 text-[#9E3529]'
-              : 'bg-[#FFF9F1] border-[#E7BFA9] text-[#49362E]'
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-[#C74634]" />
-            {bannerMsg.text}
-            {!isAuthenticated && bannerMsg.type === 'info' && (
-              <Link to="/login" className="underline font-bold text-[#C74634] ml-1">
-                Log in now
-              </Link>
-            )}
-          </span>
-          <div className="flex items-center gap-3 shrink-0">
-            {bannerMsg.type === 'error' && (
-              <button
-                type="button"
-                onClick={fetchOpportunities}
-                className="text-xs font-bold underline hover:text-[#49362E]"
-              >
-                Retry
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setBannerMsg(null)}
-              className="text-xs font-bold hover:underline"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Search & Filter Bar */}
       <div className="bg-[#FFF9F1] rounded-2xl p-4 sm:p-5 border border-[#E5D8CB] shadow-soft space-y-4">
@@ -345,43 +312,30 @@ export const OpportunitiesPage: React.FC = () => {
             <option value="READY_TO_BUILD">Ready to Build</option>
           </select>
 
-          <select
-            value={selectedModel}
-            onChange={(e) => setSelectedModel(e.target.value)}
-            aria-label="Filter by business model"
-            className="px-3 py-1.5 rounded-lg border border-[#E5D8CB] bg-white text-[#49362E] focus:outline-hidden"
-          >
-            <option value="">All Models</option>
-            <option value="SERVICE">Service</option>
-            <option value="PRODUCT">Product</option>
-            <option value="FREELANCING">Freelancing</option>
-            <option value="LOCAL_BUSINESS">Local Business</option>
-            <option value="TUTORING">Tutoring</option>
-            <option value="SAAS">SaaS / Software</option>
-          </select>
+          <div className="flex items-center gap-1.5">
+            <ArrowUpDown className="w-3.5 h-3.5 text-[#79675E]" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
+              className="px-3 py-1.5 rounded-lg border border-[#E5D8CB] bg-white text-[#49362E] font-semibold focus:outline-hidden"
+              aria-label="Sort opportunities"
+            >
+              <option value="FIT_DESC">Sort: Best Fit Score</option>
+              <option value="COST_ASC">Sort: Cost (Low to High)</option>
+              <option value="COST_DESC">Sort: Cost (High to Low)</option>
+              <option value="HOURS_ASC">Sort: Hours (Low to High)</option>
+              <option value="TITLE_ASC">Sort: Alphabetical (A-Z)</option>
+            </select>
+          </div>
 
-          <select
-            value={maxBudget}
-            onChange={(e) => setMaxBudget(e.target.value)}
-            aria-label="Filter by startup cost"
-            className="px-3 py-1.5 rounded-lg border border-[#E5D8CB] bg-white text-[#49362E] focus:outline-hidden"
-          >
-            <option value="">Any Startup Cost</option>
-            <option value="2000">Under ₹2,000</option>
-            <option value="10000">Under ₹10,000</option>
-            <option value="25000">Under ₹25,000</option>
-            <option value="50000">Under ₹50,000</option>
-          </select>
-
-          {(selectedCategory || selectedDifficulty || selectedStatus || selectedModel || maxBudget || searchQuery) && (
+          {(selectedCategory || selectedDifficulty || selectedStatus || searchQuery || sortBy !== 'FIT_DESC') && (
             <button
               onClick={() => {
                 setSelectedCategory(undefined);
                 setSelectedDifficulty('');
                 setSelectedStatus('');
-                setSelectedModel('');
-                setMaxBudget('');
                 setSearchQuery('');
+                setSortBy('FIT_DESC');
               }}
               className="text-xs text-[#C74634] font-semibold hover:underline ml-auto"
             >
@@ -391,15 +345,45 @@ export const OpportunitiesPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Transparent Estimates Disclaimer Banner */}
+      <div className="p-3.5 rounded-2xl bg-[#FFF9F1] border border-[#E5D8CB] flex items-center gap-3 text-xs text-[#79675E] shadow-2xs">
+        <AlertCircle className="w-4 h-4 text-[#C74634] shrink-0" />
+        <p className="leading-relaxed">
+          <strong className="text-[#49362E]">Market Research Notice:</strong> All initial startup costs, weekly commitments, and market potential are peer-benchmarked estimates based on initial discovery. They do not constitute guaranteed investment returns.
+        </p>
+      </div>
+
+      {error && (
+        <div role="alert" className="p-4 rounded-2xl bg-[#F4E2D9] border border-[#C74634]/30 text-xs text-[#9E3529] flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => fetchOpportunities()}
+              className="px-3 py-1 rounded-full font-semibold bg-white border border-[#D9A28F] text-[#9E3529] hover:bg-[#FFF9F1]"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="px-2 py-1 font-semibold text-[#79675E] hover:text-[#49362E]"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Opportunities Card Grid */}
       {loading ? (
         <div className="py-20 text-center">
           <div className="w-8 h-8 border-3 border-[#C74634] border-t-transparent rounded-full animate-spin mx-auto mb-2" />
           <p className="text-xs text-[#79675E]">Finding matching opportunities...</p>
         </div>
-      ) : filteredOpportunities.length > 0 ? (
+      ) : sortedOpportunities.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredOpportunities.map((opp) => {
+          {sortedOpportunities.map((opp) => {
             const isCompared = selectedForComparison.includes(opp.id);
 
             return (
@@ -454,13 +438,14 @@ export const OpportunitiesPage: React.FC = () => {
                 </div>
 
                 <div className="pt-4 border-t border-[#E5D8CB] space-y-3">
-                  <div className="text-[11px] text-[#79675E]">
-                    <span className="font-bold text-[#49362E]">Required Skills:</span> {opp.requiredSkills}
+                  <div className="flex items-center justify-between text-[11px] text-[#79675E] gap-2">
+                    <span className="truncate"><strong className="text-[#49362E]">Skills:</strong> {opp.requiredSkills}</span>
+                    <span className="shrink-0"><strong className="text-[#49362E]">Commitment:</strong> {opp.timeCommitment || (opp.estimatedWeeklyHours ? `${opp.estimatedWeeklyHours}h/wk` : 'Flexible')}</span>
                   </div>
 
                   <div className="flex items-center justify-between text-xs text-[#79675E]">
                     <span>
-                      Cost: <strong className="text-[#49362E]">{formatCurrency(opp.initialCostMin)} - {formatCurrency(opp.initialCostMax)}</strong>
+                      Est. Cost: <strong className="text-[#49362E]">{formatCurrency(opp.initialCostMin)} - {formatCurrency(opp.initialCostMax)}</strong>
                     </span>
                     <span className="font-semibold text-[#9E3529] bg-[#F4E2D9] px-2 py-0.5 rounded">
                       {opp.validationStatus.replace(/_/g, ' ')}
@@ -579,12 +564,6 @@ export const OpportunitiesPage: React.FC = () => {
             Notice a friction point in a local business, student life, or workplace? Record it here to validate demand before building.
           </p>
 
-          {submitError && (
-            <div className="p-3 rounded-xl bg-[#F4E2D9] border border-[#C74634]/40 text-xs font-medium text-[#9E3529]">
-              {submitError}
-            </div>
-          )}
-
           <div>
             <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
               Problem Title
@@ -655,55 +634,6 @@ export const OpportunitiesPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
-                Category
-              </label>
-              <select
-                value={newCategoryId || ''}
-                onChange={(e) => setNewCategoryId(e.target.value ? Number(e.target.value) : undefined)}
-                className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
-              >
-                <option value="">General</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
-                Difficulty
-              </label>
-              <select
-                value={newDifficulty}
-                onChange={(e) => setNewDifficulty(e.target.value as 'EASY' | 'MEDIUM' | 'HARD')}
-                className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
-              >
-                <option value="EASY">Easy</option>
-                <option value="MEDIUM">Medium</option>
-                <option value="HARD">Hard</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
-                Model
-              </label>
-              <select
-                value={newBusinessModel}
-                onChange={(e) => setNewBusinessModel(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
-              >
-                <option value="SERVICE">Service</option>
-                <option value="FREELANCING">Freelancing</option>
-                <option value="LOCAL_BUSINESS">Local Business</option>
-                <option value="TUTORING">Tutoring</option>
-                <option value="PRODUCT">Product</option>
-                <option value="SAAS">SaaS / Software</option>
-              </select>
-            </div>
-          </div>
-
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1">
@@ -712,7 +642,7 @@ export const OpportunitiesPage: React.FC = () => {
               <input
                 type="number"
                 min="0"
-                step="500"
+                step="any"
                 value={newCostMin}
                 onChange={(e) => setNewCostMin(Number(e.target.value))}
                 className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"
@@ -725,7 +655,7 @@ export const OpportunitiesPage: React.FC = () => {
               <input
                 type="number"
                 min="0"
-                step="500"
+                step="any"
                 value={newCostMax}
                 onChange={(e) => setNewCostMax(Number(e.target.value))}
                 className="w-full px-3 py-2 rounded-xl border border-[#E5D8CB] bg-white text-xs text-[#49362E]"

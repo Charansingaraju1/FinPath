@@ -23,6 +23,20 @@ import {
 const API_ROOT = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/$/, '') : '';
 const API_BASE = `${API_ROOT}/api`;
 
+export class NetworkTimeoutError extends Error {
+  constructor(message = 'The server is taking too long to respond. If using cloud hosting, the backend may still be waking up.') {
+    super(message);
+    this.name = 'NetworkTimeoutError';
+  }
+}
+
+export class NetworkConnectionError extends Error {
+  constructor(message = 'Unable to connect to the FinPath server. Please ensure the backend service is running.') {
+    super(message);
+    this.name = 'NetworkConnectionError';
+  }
+}
+
 class ApiService {
   private token: string | null = null;
   private warmupPromise: Promise<void> | null = null;
@@ -31,7 +45,6 @@ class ApiService {
     this.token = localStorage.getItem('finpath_token');
   }
 
-  /** Pre-warm remote cloud backend (no-op on local Vite proxy) so login does not absorb full cold-start wait */
   warmUp(): void {
     if (!API_ROOT || this.warmupPromise) return;
     const controller = new AbortController();
@@ -70,25 +83,22 @@ class ApiService {
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
     let response: Response;
     try {
       response = await fetch(`${API_BASE}${endpoint}`, {
         ...options,
         headers,
-        signal: options.signal ?? controller.signal,
+        signal: options.signal || controller.signal,
       });
     } catch (err: unknown) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        const timeoutErr = new Error('Request timed out while waiting for the backend server. If the cloud server is waking up, wait a few seconds and try again.');
-        timeoutErr.name = 'NetworkTimeoutError';
-        throw timeoutErr;
-      }
-      const netErr = new Error('Unable to reach the FinPath backend server right now. Check your connection or try again shortly.');
-      netErr.name = 'NetworkConnectionError';
-      throw netErr;
-    } finally {
       window.clearTimeout(timer);
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new NetworkTimeoutError();
+      }
+      throw new NetworkConnectionError();
     }
+    window.clearTimeout(timer);
 
     if (response.status === 401) {
       this.setToken(null);
@@ -96,23 +106,30 @@ class ApiService {
     }
 
     const rawText = await response.text();
-    let data: Record<string, unknown> = {};
+    let data: any = null;
     if (rawText) {
       try {
         data = JSON.parse(rawText);
       } catch {
-        data = { message: rawText };
+        if (!response.ok) {
+          throw new Error(`Request failed with status ${response.status}`);
+        }
+        throw new Error('Unexpected non-JSON response received from server');
       }
     }
 
-    if (!response.ok || (data.success === false && !data.data)) {
-      throw new Error((data.message as string) || `Request failed with status ${response.status}`);
+    if (!response.ok || (data && data.success === false && data.data === undefined)) {
+      throw new Error((data && data.message) || `Request failed with status ${response.status}`);
+    }
+
+    if (!data) {
+      return undefined as unknown as T;
     }
 
     return (data.data !== undefined ? data.data : data) as T;
   }
 
-  // Auth
+  // Auth (45s timeout allows cloud cold wakeups without hanging forever)
   async register(body: { email: string; password: string; displayName?: string }) {
     return this.request<{ token: string; user: User }>('/auth/register', {
       method: 'POST',
@@ -168,8 +185,8 @@ class ApiService {
     return this.request<FinancialGoal[]>('/goals');
   }
 
-  async getActiveGoal(): Promise<FinancialGoal> {
-    return this.request<FinancialGoal>('/goals/active');
+  async getActiveGoal(): Promise<FinancialGoal | null> {
+    return this.request<FinancialGoal | null>('/goals/active');
   }
 
   async createGoal(goal: Partial<FinancialGoal>): Promise<FinancialGoal> {
@@ -183,6 +200,12 @@ class ApiService {
     return this.request<FinancialGoal>(`/goals/${id}`, {
       method: 'PUT',
       body: JSON.stringify(goal),
+    });
+  }
+
+  async activateGoal(id: number): Promise<FinancialGoal> {
+    return this.request<FinancialGoal>(`/goals/${id}/activate`, {
+      method: 'PATCH',
     });
   }
 
@@ -287,8 +310,8 @@ class ApiService {
   }
 
   // Roadmap
-  async getActiveRoadmap(): Promise<Roadmap> {
-    return this.request<Roadmap>('/roadmaps/active');
+  async getActiveRoadmap(): Promise<Roadmap | null> {
+    return this.request<Roadmap | null>('/roadmaps/active');
   }
 
   async generateRoadmap(params: { goalId?: number; opportunityId?: number; durationMonths: number }): Promise<Roadmap> {
@@ -319,7 +342,9 @@ class ApiService {
   }
 
   async deleteRoadmapTask(taskId: number): Promise<void> {
-    return this.request<void>(`/roadmaps/tasks/${taskId}`, { method: 'DELETE' });
+    return this.request<void>(`/roadmaps/tasks/${taskId}`, {
+      method: 'DELETE',
+    });
   }
 
   async getDailyActions(): Promise<DailyAction[]> {
@@ -363,14 +388,24 @@ class ApiService {
     let res: Response;
     try {
       res = await fetch(`${API_BASE}/transactions/export`, { headers, signal: controller.signal });
-    } catch {
-      throw new Error('CSV export timed out while contacting the server.');
-    } finally {
+    } catch (err: unknown) {
       window.clearTimeout(timer);
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new NetworkTimeoutError();
+      }
+      throw new NetworkConnectionError();
+    }
+    window.clearTimeout(timer);
+
+    if (res.status === 401) {
+      this.setToken(null);
+      window.dispatchEvent(new Event('finpath_auth_expired'));
+      throw new Error('Session expired. Please sign in again.');
     }
     if (!res.ok) {
       throw new Error(`Failed to export CSV (status ${res.status})`);
     }
+
     const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -393,15 +428,14 @@ class ApiService {
   }
 
   async updateSettings(params: { theme?: string; emailNotifications?: boolean; privacyMode?: boolean }): Promise<UserSettings> {
-    const query = new URLSearchParams();
-    if (params.theme !== undefined) query.set('theme', params.theme);
-    if (params.emailNotifications !== undefined) query.set('emailNotifications', String(params.emailNotifications));
-    if (params.privacyMode !== undefined) query.set('privacyMode', String(params.privacyMode));
-    const qs = query.toString() ? `?${query.toString()}` : '';
+    const q = new URLSearchParams();
+    if (params.theme !== undefined) q.set('theme', params.theme);
+    if (params.emailNotifications !== undefined) q.set('emailNotifications', String(params.emailNotifications));
+    if (params.privacyMode !== undefined) q.set('privacyMode', String(params.privacyMode));
+    const qs = q.toString() ? `?${q.toString()}` : '';
     return this.request<UserSettings>(`/settings${qs}`, { method: 'PUT' });
   }
 
-  // Settings
   async exportUserData(): Promise<Record<string, unknown>> {
     return this.request<Record<string, unknown>>('/settings/export');
   }
@@ -448,13 +482,6 @@ class ApiService {
 
   async toggleOpportunityApproval(id: number): Promise<Opportunity> {
     return this.request<Opportunity>(`/admin/opportunities/${id}/approval`, { method: 'PATCH' });
-  }
-
-  async createCategoryAdmin(params: { name: string; slug: string; description?: string; icon?: string }): Promise<OpportunityCategory> {
-    const query = new URLSearchParams({ name: params.name, slug: params.slug });
-    if (params.description) query.set('description', params.description);
-    if (params.icon) query.set('icon', params.icon);
-    return this.request<OpportunityCategory>(`/admin/categories?${query.toString()}`, { method: 'POST' });
   }
 }
 

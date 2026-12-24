@@ -186,4 +186,73 @@ class FinancialCalculationServiceTest {
         assertNotNull(assessment);
         assertNotEquals("NOT_ASSESSABLE", assessment.getStatus());
     }
+
+    @Test
+    @DisplayName("Should correctly calculate 100-point financial health score with itemized factors")
+    void testPopulateHealthScore_StrongProfile() {
+        FinancialProfile profile = new FinancialProfile();
+        profile.setMonthlyTakeHomeIncome(new BigDecimal("100000.00"));
+        profile.setMonthlyEssentialExpenses(new BigDecimal("30000.00"));
+        profile.setMonthlyDiscretionaryExpenses(new BigDecimal("20000.00"));
+        profile.setMonthlyDebtRepayments(new BigDecimal("10000.00"));
+        profile.setCurrentSavings(new BigDecimal("360000.00")); // 6 months emergency fund of 60k/month expenses
+
+        FinancialGoal goal = new FinancialGoal();
+        goal.setTargetAmount(new BigDecimal("50000.00"));
+        goal.setCurrentAllocated(new BigDecimal("25000.00"));
+        goal.setDeadline(LocalDate.now().plusMonths(6));
+
+        com.finpath.dto.GoalAssessmentDto assessment = calculationService.assessGoalFeasibility(profile, goal, LocalDate.now());
+        com.finpath.dto.FinancialCalculationResult result = new com.finpath.dto.FinancialCalculationResult();
+        result.setMonthlyTakeHomeIncome(profile.getMonthlyTakeHomeIncome());
+        result.setMonthlyTotalExpenses(profile.getMonthlyEssentialExpenses().add(profile.getMonthlyDiscretionaryExpenses()).add(profile.getMonthlyDebtRepayments()));
+        result.setMonthlySurplus(profile.getMonthlyTakeHomeIncome().subtract(result.getMonthlyTotalExpenses()));
+        result.setCurrentSavings(profile.getCurrentSavings());
+        result.setMonthlyDebtRepayments(profile.getMonthlyDebtRepayments());
+
+        calculationService.populateHealthScore(result, profile, assessment);
+
+        assertNotNull(result.getHealthScore());
+        assertTrue(result.getHealthScore() >= 80, "Strong profile should score >= 80");
+        assertEquals("EXCELLENT", result.getHealthScoreCategory());
+        assertNotNull(result.getHealthScoreFactors());
+        assertEquals(4, result.getHealthScoreFactors().size());
+
+        // Factor 1: Emergency Reserve should be maxed out (30/30)
+        com.finpath.dto.HealthScoreFactorDto emergencyFactor = result.getHealthScoreFactors().stream()
+                .filter(f -> f.getName().contains("Emergency"))
+                .findFirst().orElseThrow();
+        assertEquals(30, emergencyFactor.getScore());
+    }
+
+    @Test
+    @DisplayName("Should mark deadline equal to today with positive gap as UNLIKELY / Due Today")
+    void testAssessGoalFeasibility_DueTodayWithGap() {
+        LocalDate now = LocalDate.of(2026, 6, 15);
+        FinancialProfile profile = new FinancialProfile();
+        profile.setMonthlyTakeHomeIncome(new BigDecimal("50000.00"));
+        profile.setMonthlyEssentialExpenses(new BigDecimal("20000.00"));
+
+        FinancialGoal goal = new FinancialGoal();
+        goal.setTargetAmount(new BigDecimal("100000.00"));
+        goal.setCurrentAllocated(new BigDecimal("10000.00"));
+        goal.setDeadline(now);
+
+        GoalAssessmentDto assessment = calculationService.assessGoalFeasibility(profile, goal, now);
+        assertEquals("UNLIKELY", assessment.getStatus());
+        assertEquals("Due Today", assessment.getStatusLabel());
+        assertEquals(0L, assessment.getMonthsRemaining());
+        assertEquals(new BigDecimal("90000.00"), assessment.getRequiredMonthlyContribution());
+    }
+
+    @Test
+    @DisplayName("Should safely handle null or zero profile in health score computation without throwing exceptions")
+    void testPopulateHealthScore_NullProfile() {
+        com.finpath.dto.FinancialCalculationResult result = new com.finpath.dto.FinancialCalculationResult();
+        calculationService.populateHealthScore(result, null, null);
+
+        assertNull(result.getHealthScore());
+        assertEquals("NOT_ASSESSABLE", result.getHealthScoreCategory());
+        assertEquals(1, result.getHealthScoreFactors().size());
+    }
 }

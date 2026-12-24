@@ -17,6 +17,12 @@ public class RegisterRequest {
 
     public RegisterRequest() {}
 
+    public RegisterRequest(String email, String password, String displayName) {
+        this.email = email;
+        this.password = password;
+        this.displayName = displayName;
+    }
+
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
 

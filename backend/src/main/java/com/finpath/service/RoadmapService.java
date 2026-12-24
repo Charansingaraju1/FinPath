@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -51,13 +52,14 @@ public class RoadmapService {
         int durationMonths = request.getDurationMonths() != null ? request.getDurationMonths() : 6;
         String oppName = opportunity != null ? opportunity.getTitle() : "Personal Income Milestone";
 
-        // Archive previous ACTIVE roadmaps so only one active execution plan exists
-        List<Roadmap> existingRoadmaps = roadmapRepository.findByUserIdOrderByCreatedAtDesc(user.getId());
-        for (Roadmap prev : existingRoadmaps) {
-            if ("ACTIVE".equals(prev.getStatus())) {
+        List<Roadmap> existing = roadmapRepository.findByUserIdOrderByCreatedAtDesc(user.getId());
+        for (Roadmap prev : existing) {
+            if ("ACTIVE".equalsIgnoreCase(prev.getStatus())) {
                 prev.setStatus("ARCHIVED");
-                roadmapRepository.save(prev);
             }
+        }
+        if (!existing.isEmpty()) {
+            roadmapRepository.saveAll(existing);
         }
 
         Roadmap roadmap = new Roadmap();
@@ -142,7 +144,7 @@ public class RoadmapService {
             throw new SecurityException("Unauthorized access to task");
         }
 
-        if (request.getTitle() != null && !request.getTitle().isBlank()) task.setTitle(request.getTitle());
+        if (request.getTitle() != null && !request.getTitle().isBlank()) task.setTitle(request.getTitle().trim());
         if (request.getDescription() != null) task.setDescription(request.getDescription());
         if (request.getStage() != null && !request.getStage().isBlank()) task.setStage(request.getStage());
         if (request.getStageIndex() != null) task.setStageIndex(request.getStageIndex());
@@ -170,7 +172,12 @@ public class RoadmapService {
     }
 
     public List<DailyActionDto> getDailyActions(Long userId) {
-        List<RoadmapTask> pending = taskRepository.findByRoadmapUserIdAndIsCompletedFalseOrderByDueDateAsc(userId);
+        Roadmap active = roadmapRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(userId, "ACTIVE")
+                .orElseGet(() -> roadmapRepository.findByUserIdOrderByCreatedAtDesc(userId).stream().findFirst().orElse(null));
+        if (active == null) {
+            return Collections.emptyList();
+        }
+        List<RoadmapTask> pending = taskRepository.findByRoadmapIdAndIsCompletedFalseOrderByDueDateAsc(active.getId());
         List<DailyActionDto> actions = new ArrayList<>();
         LocalDate today = LocalDate.now();
 
@@ -198,54 +205,55 @@ public class RoadmapService {
     private List<RoadmapTask> generateTasksForDuration(Roadmap roadmap, int months, String oppName) {
         List<RoadmapTask> list = new ArrayList<>();
         LocalDate start = LocalDate.now();
+        long totalDays = Math.max(30L, months * 30L);
 
         // Stage 1: Understand the customer
         list.add(createTask(roadmap, "1. Understand the Customer", 0, 1,
                 "Profile & List 10 Ideal Prospective Clients",
                 "Define exactly who experiences the pain point for " + oppName + " and list 10 local or online prospective contacts.",
-                start.plusDays(5), "HIGH", 3.0, BigDecimal.ZERO, "List of 10 targeted names/businesses with contact info"));
+                start.plusDays(Math.max(3L, Math.round(totalDays * 0.05))), "HIGH", 3.0, BigDecimal.ZERO, "List of 10 targeted names/businesses with contact info"));
 
         // Stage 2: Validate the problem
         list.add(createTask(roadmap, "2. Validate the Problem", 1, 2,
                 "Conduct 5 Customer Problem Interviews",
                 "Speak directly with 5 prospects. Ask about their current friction, daily workarounds, and how often this problem occurs. Do not pitch yet.",
-                start.plusDays(12), "HIGH", 5.0, BigDecimal.ZERO, "5 completed interview logs recorded in FinPath workspace"));
+                start.plusDays(Math.max(7L, Math.round(totalDays * 0.12))), "HIGH", 5.0, BigDecimal.ZERO, "5 completed interview logs recorded in FinPath workspace"));
 
         // Stage 3: Test willingness to pay
         list.add(createTask(roadmap, "3. Test Willingness to Pay", 2, 3,
                 "Present Value Proposition & Test Price Point",
                 "Ask prospects what it costs them to leave this problem unsolved, and test if they would commit a deposit or pilot fee.",
-                start.plusDays(20), "HIGH", 4.0, BigDecimal.ZERO, "At least 2 prospects indicate concrete intent or target price"));
+                start.plusDays(Math.max(14L, Math.round(totalDays * 0.22))), "HIGH", 4.0, BigDecimal.ZERO, "At least 2 prospects indicate concrete intent or target price"));
 
         // Stage 4: Create a minimum viable solution
         list.add(createTask(roadmap, "4. Create MVP Solution", 3, 4,
                 "Build Prototype or Service Checklist",
                 "Create the simplest version of the deliverable that solves the primary issue without unnecessary complex add-ons.",
-                start.plusDays(32), "MEDIUM", 12.0, new BigDecimal("3500.00"), "Working demo or documented service offering ready to deliver"));
+                start.plusDays(Math.max(21L, Math.round(totalDays * 0.35))), "MEDIUM", 12.0, new BigDecimal("3500.00"), "Working demo or documented service offering ready to deliver"));
 
         // Stage 5: Find initial customers
         list.add(createTask(roadmap, "5. Find Initial Customers", 4, 5,
                 "Onboard 2 Founding Pilot Clients",
                 "Offer a dedicated pilot onboarding with close hands-on support in exchange for detailed feedback and a case study.",
-                start.plusDays(45), "HIGH", 8.0, BigDecimal.ZERO, "2 signed pilot agreements or initial payments"));
+                start.plusDays(Math.max(30L, Math.round(totalDays * 0.50))), "HIGH", 8.0, BigDecimal.ZERO, "2 signed pilot agreements or initial payments"));
 
         // Stage 6: Measure costs and actual revenue
         list.add(createTask(roadmap, "6. Measure Costs & Actual Revenue", 5, 6,
                 "Record Actual Delivery Hours & Cash Inflows",
                 "Log all incoming revenue and software/tool costs into FinPath Transactions to measure true hourly yield and margin.",
-                start.plusDays(60), "MEDIUM", 2.0, BigDecimal.ZERO, "Accurate accounting of actual profit margin"));
+                start.plusDays(Math.max(45L, Math.round(totalDays * 0.65))), "MEDIUM", 2.0, BigDecimal.ZERO, "Accurate accounting of actual profit margin"));
 
         // Stage 7: Improve the offer
         list.add(createTask(roadmap, "7. Improve the Offer", 6, 7,
                 "Incorporate Pilot Feedback & Standardize Delivery",
                 "Eliminate points of confusion, standardize templates, and refine pricing based on pilot customer testimonials.",
-                start.plusDays(75), "MEDIUM", 6.0, BigDecimal.ZERO, "Standardized client onboarding guide"));
+                start.plusDays(Math.max(60L, Math.round(totalDays * 0.80))), "MEDIUM", 6.0, BigDecimal.ZERO, "Standardized client onboarding guide"));
 
         // Stage 8: Scale only when demand and economics support it
         list.add(createTask(roadmap, "8. Scale Sustainably", 7, 8,
                 "Establish Repeatable Lead Pipeline & Systems",
                 "Once unit economics are validated, establish regular outreach channels, referral incentives, or automated funnels.",
-                start.plusDays(months * 30L), "LOW", 10.0, new BigDecimal("7500.00"), "Predictable monthly client inquiries"));
+                start.plusDays(totalDays), "LOW", 10.0, new BigDecimal("7500.00"), "Predictable monthly client inquiries"));
 
         return list;
     }
@@ -285,7 +293,7 @@ public class RoadmapService {
         dto.setStatus(roadmap.getStatus());
         dto.setCreatedAt(roadmap.getCreatedAt());
 
-        List<RoadmapTask> tasks = roadmap.getTasks();
+        List<RoadmapTask> tasks = roadmap.getTasks() != null ? roadmap.getTasks() : Collections.emptyList();
         dto.setTotalTasks(tasks.size());
         int completed = (int) tasks.stream().filter(RoadmapTask::getIsCompleted).count();
         dto.setCompletedTasks(completed);

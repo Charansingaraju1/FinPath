@@ -13,8 +13,20 @@ public class FinancialCalculationResult {
     private BigDecimal availableStartupBudget;
     private boolean isDeficit;
     private GoalAssessmentDto activeGoalAssessment;
+    private Integer healthScore;
+    private String healthScoreCategory;
+    private java.util.List<HealthScoreFactorDto> healthScoreFactors;
 
     public FinancialCalculationResult() {}
+
+    public Integer getHealthScore() { return healthScore; }
+    public void setHealthScore(Integer healthScore) { this.healthScore = healthScore; }
+
+    public String getHealthScoreCategory() { return healthScoreCategory; }
+    public void setHealthScoreCategory(String healthScoreCategory) { this.healthScoreCategory = healthScoreCategory; }
+
+    public java.util.List<HealthScoreFactorDto> getHealthScoreFactors() { return healthScoreFactors; }
+    public void setHealthScoreFactors(java.util.List<HealthScoreFactorDto> healthScoreFactors) { this.healthScoreFactors = healthScoreFactors; }
 
     public BigDecimal getMonthlyTakeHomeIncome() { return monthlyTakeHomeIncome; }
     public void setMonthlyTakeHomeIncome(BigDecimal monthlyTakeHomeIncome) { this.monthlyTakeHomeIncome = monthlyTakeHomeIncome; }

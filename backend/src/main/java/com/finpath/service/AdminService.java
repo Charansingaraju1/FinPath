@@ -3,6 +3,7 @@ package com.finpath.service;
 import com.finpath.dto.OpportunityDto;
 import com.finpath.entity.Opportunity;
 import com.finpath.entity.OpportunityCategory;
+import com.finpath.exception.BadRequestException;
 import com.finpath.exception.ResourceNotFoundException;
 import com.finpath.repository.*;
 import org.springframework.stereotype.Service;
@@ -56,15 +57,17 @@ public class AdminService {
         Opportunity opp = opportunityRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Opportunity not found"));
         opp.setIsApproved(!opp.getIsApproved());
-        opp = opportunityRepository.save(opp);
-        return opportunityService.mapToDto(opp, null, null, null);
+        return opportunityService.mapToDto(opportunityRepository.save(opp), null, null, null);
     }
 
     @Transactional
     public OpportunityCategory createCategory(String name, String slug, String description, String icon) {
+        if (name == null || name.isBlank() || slug == null || slug.isBlank()) {
+            throw new BadRequestException("Category name and slug are required");
+        }
         OpportunityCategory cat = new OpportunityCategory();
-        cat.setName(name);
-        cat.setSlug(slug);
+        cat.setName(name.trim());
+        cat.setSlug(slug.trim().toLowerCase());
         cat.setDescription(description);
         cat.setIcon(icon);
         return categoryRepository.save(cat);

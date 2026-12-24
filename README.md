@@ -158,87 +158,117 @@ scratch/finpath/
 
 ---
 
-## 5. Guided Demo Experience
+## 5. Walkthrough of Verified Capabilities
 
-To immediately test the entire product without manual registration:
+To immediately test the entire product without manual registration, log in using the pre-configured demo user or explore the features below:
 
-1. **Access Landing Page:** Navigate to `http://localhost:5173/`. Observe the custom illustration, floating financial summary cards, How It Works guide, sample opportunity cards, and interactive demo modal.
-2. **One-Click Demo Authentication:** Click **"Log In"** in the top navigation, then click the terracotta button **"Explore as Demo User"**. This logs in `alex.chen@finpath.demo`.
-3. **Explore Dashboard (`/dashboard`):**
-   - Review the 6 Financial Summary Cards: Monthly Take-Home ($4,500), Total Expenses ($2,850), Monthly Surplus ($1,650), Savings ($8,500), Active Goal, and Goal Gap.
-   - Inspect the interactive Recharts Cash Flow bar chart and Expense Breakdown pie chart.
-   - Review the "What should I do today?" prioritized milestones.
-4. **Discover Opportunities (`/opportunities`):**
-   - Search by keyword (e.g., "Web", "Tutoring", "Automation").
-   - Filter by Customer Type, Difficulty, or Time Commitment.
-   - Inspect the transparent Fit Score (0–100) calculated from personal skills, available budget, and hours.
-   - Click "Compare" to view side-by-side economics for up to 3 opportunities.
-5. **Validation Workspace (`/opportunities/1`):**
-   - View problem statements, customer assumptions, and interview questions.
-   - Add a customer interview log with feedback and willingness-to-pay evidence.
-   - Move validation stages from "Researching" to "Problem Confirmed".
-6. **Revenue & Feasibility Calculator (`/calculator`):**
-   - Adjust Price per Customer, Expected Volume, Fixed Expenses, and CAC.
-   - Instantly see updated Conservative, Base, and Optimistic scenarios, break-even customer count, and estimated cost recovery timeline.
-7. **Personalized Execution Roadmap (`/roadmap`):**
-   - Switch between 3-month, 6-month, and 12-month roadmaps.
-   - Toggle milestone checkboxes to mark tasks complete and watch overall progress update.
-   - Add custom tasks with priority, due date, and estimated hours.
-8. **Financial Tracking & CSV Export (`/transactions`):**
-   - View cash flow categorized by Personal vs. Business income and expenses.
-   - Add new transactions.
-   - Click **"Export CSV"** to download the clean CSV record.
-9. **Progress Pacing (`/progress`):**
-   - View goal completion percentage and planned versus actual savings variance.
-   - Review pacing status and non-judgmental strategic recommendations.
-10. **Administrator Dashboard (`/admin`):**
-    - Log in with `admin@finpath.demo` (password: `password123`).
-    - Review aggregate user counts, total opportunities, and approve/feature community submissions.
+1. **Personalized Financial Dashboard (`/dashboard`):**
+   - Personal cash flow metrics (Take-home income, expenses, monthly surplus, liquid savings, active target, remaining gap).
+   - **Financial Health Indicator (100-pt resilience model):** Transparently itemized into Emergency Reserve (30 pts), Monthly Cash Flow (30 pts), Debt Burden (25 pts), and Goal Pacing (15 pts) with modal explaining exact formulas.
+   - **Goal Planner Modal:** Full CRUD management (create, view, edit, delete goals, set primary goal) with real-time monthly contribution formula preview and ambitious target alerts.
+   - Interactive Monthly Expense Split chart with instant Donut vs Bar switch.
+2. **Interactive Calculator (`/calculator`):**
+   - **Goal Savings & Timeline Model:** Test target amounts, starting balance, monthly contributions, and target timelines across Conservative (4.5% liquid/FD), Base (8.0% balanced index), and Optimistic (12.0% equity) compounding scenarios with transparent mathematical formulas.
+   - **Opportunity Unit Economics Model:** Test pricing, client volume, CAC, and fixed expenses with break-even threshold analysis.
+3. **Problem Discovery Catalog (`/opportunities`):**
+   - Search by keyword or filter by Category, Difficulty, and Validation Stage.
+   - Multi-attribute Sorting: Best Fit Score, Startup Cost (Low to High / High to Low), Weekly Hours, and Alphabetical.
+   - Clear market research notice: all cost and revenue ranges are explicitly labeled as estimates, not guaranteed returns.
+   - Multi-select side-by-side comparison (up to 3 opportunities simultaneously).
+4. **Validation Workspace (`/opportunities/:id`):**
+   - Step through the 7 validation stages (Not Started through Ready to Build).
+   - Log customer interview notes with willingness-to-pay amounts.
+   - AI and heuristic interview question generator.
+5. **Execution Roadmap Engine (`/roadmap`):**
+   - 3-month, 6-month, and 12-month action plans generated via transparent 8-stage deterministic milestone engine.
+   - Checkbox task completion toggling and custom task creation.
+6. **Financial Tracking & CSV Export (`/transactions`):**
+   - Record and categorize expenses and income.
+   - One-click CSV export.
+7. **Progress Pacing (`/progress`):**
+   - Planned versus actual savings variance and pacing health.
+8. **Administrator Dashboard (`/admin`):**
+   - Secure admin panel for review of user counts and community opportunity submissions.
 
 ---
 
-## 6. Core Financial Calculation Engine
+## 6. Security Architecture & Threat Mitigations
 
-All financial calculations are deterministic, verified in Java unit tests, and avoid arbitrary assumptions:
-
-1. **Monthly Surplus / Deficit:**
-   $$\text{Monthly Surplus} = \text{Monthly Take-Home} + \text{Other Income} - (\text{Essential} + \text{Discretionary} + \text{Debt Repayments}^*)$$
-   *\*Debt repayments are only subtracted if the user clarified they are not already included in monthly expenses.*
-
-2. **Remaining Goal Gap:**
-   $$\text{Goal Gap} = \max(0, \text{Target Amount} - \text{Amount Allocated})$$
-
-3. **Required Monthly Contribution:**
-   $$\text{Required Contribution} = \frac{\text{Goal Gap}}{\max(1, \text{Months Remaining})}$$
-
-4. **Feasibility Assessment:**
-   - **Achievable:** Monthly Surplus $\ge$ Required Monthly Contribution.
-   - **Potentially Achievable:** Monthly Surplus $> 0$, but additional income or timeline adjustments are needed.
-   - **Unlikely under Current Constraints:** Monthly Deficit ($< 0$) or past deadline.
+| Security Domain | Implementation Details |
+| :--- | :--- |
+| **Authentication** | BCrypt adaptive password hashing (10 salt rounds); stateless HMAC-SHA256 JWT tokens. |
+| **Fail-Secure Startup** | `@PostConstruct` secret validation halts application boot if `JWT_SECRET` is missing, shorter than 32 characters (256 bits), or uses the default sample value in production. |
+| **Role Escalation Protection** | Public registration strictly assigns `ROLE_USER`. Email domain inspection for admin privilege has been removed; administrative roles can only be granted via database seed or administrative delegation. |
+| **Horizontal Privilege Escalation (IDOR)** | Server-side ownership verification (`findByIdAndUserId`) strictly enforced on all user-owned goals, profiles, transactions, and roadmaps. User A cannot view, mutate, or delete User B's records. |
+| **Abuse & Rate Limiting** | Thread-safe in-memory sliding-window rate limiter protecting `/api/auth/login` (max 15/min) and `/api/auth/register` (max 10/min) per client IP address. |
+| **CORS & HTTP Security Headers** | Explicit CORS allow-list matching verified frontend domains (rejects wildcard `*` with credentials); `X-Content-Type-Options: nosniff`; `X-Frame-Options: SAMEORIGIN`; Strict-Transport-Security (HSTS, 31536000s). |
+| **Data Integrity** | Flyway migrations versioned sequentially (`V1`, `V2`, `V3__migrate_to_inr.sql`). Production database tables are never dropped or reset. |
 
 ---
 
 ## 7. Automated Test Suite
 
-Executed and verified tests:
+Both backend and frontend test suites are verified and passing 100%:
 
-| Test Class | Category | Test Cases Verified |
-| :--- | :--- | :--- |
-| `FinancialCalculationServiceTest` | Financial Engine | Standard surplus calculation, debt inclusion flag, zero/past deadlines, goal gap arithmetic, achievable/stretch/unlikely status rules |
-| `RevenueCalculationServiceTest` | Unit Economics | Gross revenue, variable costs, operating profit, break-even unit formula, lead generation requirement |
-| `OpportunityFitScoreTest` | Opportunity Match | Transparent weighted fit score (0–100), skill keyword matching, startup budget compatibility, available hours penalty |
-| `FinpathApplicationTests` | Integration | Spring Boot context load, Flyway migration execution, HikariCP connection pool, JPA entity scanning |
-
-To execute tests:
+### Backend (JUnit 5 + Spring Security MockMvc)
 ```bash
-cd scratch/finpath/backend
+cd backend
 mvn test
+```
+- **Total Tests:** 29 passed, 0 failures, 0 errors.
+- **Key Test Classes:**
+  - `SecurityAndOwnershipIntegrationTest`: Verifies public endpoint access, 401/403 unauthenticated rejection, invalid/malformed token rejections, IDOR prevention across users, and role escalation blocking.
+  - `FinancialCalculationServiceTest`: Verifies surplus arithmetic, 100-pt health score factors, debt inclusion flags, and feasibility status rules.
+  - `RevenueCalculationServiceTest`: Verifies unit economics, break-even unit formulas, and lead requirements.
+  - `OpportunityFitScoreTest`: Verifies multi-factor heuristic fit score calculations.
+  - `FinpathApplicationTests`: Verifies Spring Boot context boot, Flyway migrations, and JPA scanning.
+
+### Frontend (Node.js Native Test Runner)
+```bash
+cd frontend
+npm test
+```
+- **Total Tests:** 5 passed, 0 failures.
+- **Scope:** Compact currency formatting (Crores, Lakhs, Thousands, null/NaN resilience) and goal monthly required contribution formulas.
+
+### Production Build & Linting Verification
+```bash
+cd frontend
+npm run lint    # 0 errors, 0 warnings across 30 files
+npm run build   # Production bundle generated cleanly (dist/assets/...)
 ```
 
 ---
 
-## 8. Responsible Planning & Trust Disclosures
+## 8. Live Deployments & Environment Variables
 
-- **Educational Purpose:** FinPath is an educational planning tool and does not provide certified financial, legal, or investment advice.
-- **No Guaranteed Earnings:** All revenue projections, feasibility metrics, and timelines are hypothetical estimates based on user assumptions.
-- **Validation First:** Users are actively encouraged to interview customers and test willingness to pay before committing financial capital.
+### Verified Live Endpoints
+- **Frontend (Vercel):** `https://frontend-five-wine-48.vercel.app`
+- **Backend (Render):** `https://finpath-backend-4i3f.onrender.com`
+- **Operational Health Check:** `https://finpath-backend-4i3f.onrender.com/health`
+
+### Render Backend Environment Variables
+```ini
+SPRING_PROFILES_ACTIVE=postgres
+SPRING_DATASOURCE_URL=jdbc:postgresql://<render-db-host>:5432/<render-db-name>
+SPRING_DATASOURCE_USERNAME=<db-username>
+SPRING_DATASOURCE_PASSWORD=<db-password>
+JWT_SECRET=<secure-random-256-bit-key>
+CORS_ALLOWED_ORIGINS=https://frontend-five-wine-48.vercel.app,http://localhost:5173
+```
+
+### Vercel Frontend Environment Variables
+```ini
+VITE_API_URL=https://finpath-backend-4i3f.onrender.com
+```
+
+---
+
+## 9. Limitations & Showcase Demo Credentials
+
+- **Render Free Tier Spin-Down:** On Render's free web service tier, inactive backends spin down after 15 minutes of inactivity. Initial requests may take 45–60 seconds to complete while the service boots up. The frontend includes smooth loading indicators to accommodate cold starts.
+- **Pre-Configured Showcase Demo Accounts (Synthetic Data Only):**
+  - **Standard User Demo:** `demo@finpath.demo` / `password123` (displays prominent `Demo Account • Synthetic Data` badge in navigation).
+  - **Administrator Demo:** `admin@finpath.demo` / `password123` (access to `/admin`).
+- **Educational Notice:** All business projections and financial scores are educational decision-support heuristics. They do not constitute certified financial or investment advice.
+- **Responsible Planning:** Users are actively encouraged to interview customers and test willingness to pay before committing financial capital.

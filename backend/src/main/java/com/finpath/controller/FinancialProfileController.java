@@ -5,6 +5,7 @@ import com.finpath.dto.FinancialProfileDto;
 import com.finpath.entity.User;
 import com.finpath.service.AuthService;
 import com.finpath.service.FinancialProfileService;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -29,7 +30,7 @@ public class FinancialProfileController {
     }
 
     @PutMapping
-    public ResponseEntity<ApiResponse<FinancialProfileDto>> updateProfile(@RequestBody FinancialProfileDto dto, Authentication auth) {
+    public ResponseEntity<ApiResponse<FinancialProfileDto>> updateProfile(@Valid @RequestBody FinancialProfileDto dto, Authentication auth) {
         User user = authService.getUserByEmail(auth.getName());
         FinancialProfileDto updated = financialProfileService.updateProfile(user, dto);
         return ResponseEntity.ok(ApiResponse.ok("Financial profile updated successfully", updated));

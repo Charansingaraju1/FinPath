@@ -3,6 +3,7 @@ package com.finpath.controller;
 import com.finpath.dto.ApiResponse;
 import com.finpath.dto.ChatRequest;
 import com.finpath.dto.ChatResponse;
+import com.finpath.security.RateLimitingService;
 import com.finpath.service.ChatAssistantService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -16,19 +17,18 @@ import java.util.Map;
 public class ChatController {
 
     private final ChatAssistantService chatService;
+    private final RateLimitingService rateLimitingService;
 
-    public ChatController(ChatAssistantService chatService) {
+    public ChatController(ChatAssistantService chatService, RateLimitingService rateLimitingService) {
         this.chatService = chatService;
+        this.rateLimitingService = rateLimitingService;
     }
 
     @PostMapping
     public ResponseEntity<ApiResponse<ChatResponse>> chat(
             @Valid @RequestBody ChatRequest request,
             HttpServletRequest servletRequest) {
-        String clientIp = servletRequest.getHeader("X-Forwarded-For");
-        if (clientIp == null || clientIp.isBlank()) {
-            clientIp = servletRequest.getRemoteAddr();
-        }
+        String clientIp = rateLimitingService.resolveClientIp(servletRequest);
         ChatResponse response = chatService.processChat(request, clientIp);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }

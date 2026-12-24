@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User } from '../types';
-import { api } from '../services/api';
+import { api, NetworkConnectionError, NetworkTimeoutError } from '../services/api';
 
 interface AuthContextType {
   user: User | null;
@@ -31,7 +31,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     window.addEventListener('finpath_auth_expired', handleExpired);
 
-    const checkAuth = () => {
+    const checkAuth = async () => {
       const storedToken = api.getToken();
       const storedUser = localStorage.getItem('finpath_user');
       if (storedToken && storedUser) {
@@ -41,36 +41,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setToken(storedToken);
           setLoading(false);
 
-          // Validate session asynchronously so UI routes render immediately without waiting on cold starts
-          api.getProfile()
-            .then((profile) => {
-              if (profile && profile.displayName && profile.displayName !== parsed.displayName) {
-                const updated = { ...parsed, displayName: profile.displayName };
-                setUser(updated);
-                localStorage.setItem('finpath_user', JSON.stringify(updated));
-              }
-            })
-            .catch((err: unknown) => {
-              const msg = err instanceof Error ? err.message : '';
-              if (msg.includes('401') || msg.includes('Unauthorized') || msg.includes('status 401')) {
-                api.setToken(null);
-                localStorage.removeItem('finpath_user');
-                setUser(null);
-                setToken(null);
-              }
-            });
+          try {
+            const profile = await api.getProfile();
+            if (profile && profile.displayName) {
+              const updated = { ...parsed, displayName: profile.displayName };
+              setUser(updated);
+              localStorage.setItem('finpath_user', JSON.stringify(updated));
+            }
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : '';
+            if (msg.includes('401') || msg.includes('Unauthorized') || msg.includes('expired')) {
+              handleExpired();
+            }
+          }
           return;
         } catch {
-          api.setToken(null);
-          localStorage.removeItem('finpath_user');
-          setUser(null);
-          setToken(null);
+          handleExpired();
         }
       } else {
-        api.setToken(null);
-        localStorage.removeItem('finpath_user');
-        setUser(null);
-        setToken(null);
+        handleExpired();
       }
       setLoading(false);
     };
@@ -109,11 +98,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(res.token);
       setUser(res.user);
       localStorage.setItem('finpath_user', JSON.stringify(res.user));
-    } catch (e: unknown) {
-      // Do not double-wait on network timeouts or unreachable backend
-      if (e instanceof Error && (e.name === 'NetworkTimeoutError' || e.name === 'NetworkConnectionError')) {
+    } catch (e) {
+      if (e instanceof NetworkTimeoutError || e instanceof NetworkConnectionError) {
         throw e;
       }
+      console.warn('Backend demoLogin failed, falling back to credentials:', e);
       await login('alex.chen@finpath.demo', 'password123');
     }
   };

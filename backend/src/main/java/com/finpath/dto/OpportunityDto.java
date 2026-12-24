@@ -19,6 +19,7 @@ public class OpportunityDto {
     private String competitionNotes;
     private String difficulty;
     private String timeCommitment;
+    private Integer estimatedWeeklyHours;
     private String businessModel;
     private String validationStatus;
     private Integer baseFitScore;
@@ -75,6 +76,9 @@ public class OpportunityDto {
 
     public String getTimeCommitment() { return timeCommitment; }
     public void setTimeCommitment(String timeCommitment) { this.timeCommitment = timeCommitment; }
+
+    public Integer getEstimatedWeeklyHours() { return estimatedWeeklyHours; }
+    public void setEstimatedWeeklyHours(Integer estimatedWeeklyHours) { this.estimatedWeeklyHours = estimatedWeeklyHours; }
 
     public String getBusinessModel() { return businessModel; }
     public void setBusinessModel(String businessModel) { this.businessModel = businessModel; }

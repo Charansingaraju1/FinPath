@@ -1,15 +1,30 @@
 package com.finpath.dto;
 
+import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
 
 public class FinancialProfileDto {
+    @PositiveOrZero(message = "Monthly take-home income cannot be negative")
     private BigDecimal monthlyTakeHomeIncome;
+
+    @PositiveOrZero(message = "Monthly essential expenses cannot be negative")
     private BigDecimal monthlyEssentialExpenses;
+
+    @PositiveOrZero(message = "Monthly discretionary expenses cannot be negative")
     private BigDecimal monthlyDiscretionaryExpenses;
+
+    @PositiveOrZero(message = "Monthly debt repayments cannot be negative")
     private BigDecimal monthlyDebtRepayments;
+
+    @PositiveOrZero(message = "Current savings cannot be negative")
     private BigDecimal currentSavings;
+
+    @PositiveOrZero(message = "Other recurring income cannot be negative")
     private BigDecimal otherRecurringIncome;
+
+    @PositiveOrZero(message = "Available startup budget cannot be negative")
     private BigDecimal availableStartupBudget;
+
     private Boolean debtIncludedInExpenses;
 
     public FinancialProfileDto() {}

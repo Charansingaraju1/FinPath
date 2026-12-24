@@ -151,7 +151,7 @@ export const LoginPage: React.FC = () => {
             type="button"
             onClick={handleDemoClick}
             disabled={submitting}
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-full font-semibold text-xs text-[#9E3529] bg-[#F4E2D9] hover:bg-[#E7BFA9]/60 border border-[#D9A28F] transition-all"
+            className="w-full flex items-center justify-center gap-2 py-3 rounded-full font-semibold text-xs text-[#9E3529] bg-[#F4E2D9] hover:bg-[#E7BFA9]/60 border border-[#D9A28F] transition-all disabled:opacity-50"
           >
             <Sparkles className="w-3.5 h-3.5" />
             Quick Access Demo Account

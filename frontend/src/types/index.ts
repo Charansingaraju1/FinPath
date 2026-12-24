@@ -29,6 +29,7 @@ export interface UserProfile {
 }
 
 export interface UserSettings {
+  id?: number;
   theme: string;
   emailNotifications: boolean;
   privacyMode: boolean;
@@ -75,6 +76,14 @@ export interface GoalAssessment {
   assumptions: string[];
 }
 
+export interface HealthScoreFactor {
+  name: string;
+  score: number;
+  maxScore: number;
+  status: string;
+  explanation: string;
+}
+
 export interface FinancialOverview {
   monthlyTakeHomeIncome: number;
   monthlyTotalExpenses: number;
@@ -86,6 +95,9 @@ export interface FinancialOverview {
   availableStartupBudget: number;
   deficit: boolean;
   activeGoalAssessment?: GoalAssessment;
+  healthScore?: number | null;
+  healthScoreCategory?: 'EXCELLENT' | 'GOOD' | 'FAIR' | 'NEEDS_ATTENTION' | 'NOT_ASSESSABLE';
+  healthScoreFactors?: HealthScoreFactor[];
 }
 
 export interface OpportunityCategory {
@@ -112,6 +124,7 @@ export interface Opportunity {
   competitionNotes?: string;
   difficulty: 'EASY' | 'MEDIUM' | 'HARD';
   timeCommitment: string;
+  estimatedWeeklyHours?: number;
   businessModel: string;
   validationStatus: string;
   baseFitScore: number;

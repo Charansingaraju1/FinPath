@@ -23,9 +23,12 @@ public class RevenueCalculationService {
         BigDecimal fixedCosts = safe(request.getMonthlyFixedExpenses()).multiply(BigDecimal.valueOf(costMultiplier));
         BigDecimal setupCosts = safe(request.getInitialSetupCosts());
         BigDecimal cacPerCust = safe(request.getCustomerAcquisitionCost()).multiply(BigDecimal.valueOf(costMultiplier));
-        BigDecimal convRate = safe(request.getConversionRate()).multiply(BigDecimal.valueOf(conversionMultiplier));
-        if (convRate.compareTo(BigDecimal.ZERO) <= 0) {
-            convRate = new BigDecimal("0.05");
+        BigDecimal rawConvRate = request.getConversionRate() != null
+                ? request.getConversionRate()
+                : new BigDecimal("0.05");
+        BigDecimal convRate = rawConvRate.multiply(BigDecimal.valueOf(conversionMultiplier));
+        if (convRate.compareTo(BigDecimal.ONE) > 0) {
+            convRate = BigDecimal.ONE;
         }
 
         // 1. Gross revenue
@@ -61,7 +64,7 @@ public class RevenueCalculationService {
         }
 
         // 7. Required leads = customers / conversion rate
-        if (customers > 0) {
+        if (customers > 0 && convRate.compareTo(BigDecimal.ZERO) > 0) {
             int requiredLeads = BigDecimal.valueOf(customers)
                     .divide(convRate, 0, RoundingMode.CEILING).intValue();
             result.setRequiredLeads(requiredLeads);
@@ -90,7 +93,9 @@ public class RevenueCalculationService {
         }
 
         // Feasibility notice
-        if (operatingProfit.compareTo(BigDecimal.ZERO) > 0) {
+        if (customers > 0 && convRate.compareTo(BigDecimal.ZERO) <= 0) {
+            result.setFeasibilityNotice("Lead conversion rate is 0%, so no prospects convert to paying clients under this assumption.");
+        } else if (operatingProfit.compareTo(BigDecimal.ZERO) > 0) {
             result.setFeasibilityNotice("Profitable under these assumptions. Focus on testing willingness to pay and validating lead conversion.");
         } else {
             result.setFeasibilityNotice("Negative operating profit. Consider increasing price per client, reducing fixed overhead, or improving acquisition efficiency.");

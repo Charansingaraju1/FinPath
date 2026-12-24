@@ -19,7 +19,7 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class OpportunityService {
 
-    private static final Pattern HOURS_PATTERN = Pattern.compile("\\d+");
+    private static final Pattern HOURS_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:-|to|\\u2013)?\\s*(\\d+(?:\\.\\d+)?)?");
 
     private final OpportunityRepository opportunityRepository;
     private final OpportunityCategoryRepository categoryRepository;
@@ -50,8 +50,13 @@ public class OpportunityService {
     }
 
     public List<OpportunityDto> searchOpportunities(String query, Long categoryId, String difficulty, String validationStatus, Long userId) {
-        String cleanQuery = (query != null && !query.trim().isBlank()) ? query.trim() : null;
-        List<Opportunity> results = opportunityRepository.searchOpportunities(cleanQuery, categoryId, difficulty, validationStatus);
+        String queryPattern = (query != null && !query.trim().isBlank())
+                ? "%" + query.trim().toLowerCase(Locale.ROOT) + "%"
+                : "";
+        String cleanDifficulty = (difficulty != null && !difficulty.trim().isBlank()) ? difficulty.trim() : "";
+        String cleanStatus = (validationStatus != null && !validationStatus.trim().isBlank()) ? validationStatus.trim() : "";
+
+        List<Opportunity> results = opportunityRepository.searchOpportunities(queryPattern, categoryId, cleanDifficulty, cleanStatus);
 
         UserProfile profile = userId != null ? userProfileRepository.findByUserId(userId).orElse(null) : null;
         FinancialProfile finProfile = userId != null ? financialProfileRepository.findByUserId(userId).orElse(null) : null;
@@ -106,6 +111,15 @@ public class OpportunityService {
 
     @Transactional
     public OpportunityDto submitProblem(User user, OpportunitySubmissionRequest request) {
+        BigDecimal costMin = request.getInitialCostMin() != null ? request.getInitialCostMin() : BigDecimal.ZERO;
+        BigDecimal costMax = request.getInitialCostMax() != null ? request.getInitialCostMax() : BigDecimal.ZERO;
+        if (costMin.compareTo(BigDecimal.ZERO) < 0 || costMax.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException("Estimated costs cannot be negative");
+        }
+        if (costMax.compareTo(costMin) < 0) {
+            throw new BadRequestException("Estimated maximum cost cannot be less than minimum cost");
+        }
+
         OpportunityCategory category = null;
         if (request.getCategoryId() != null) {
             category = categoryRepository.findById(request.getCategoryId()).orElse(null);
@@ -113,13 +127,13 @@ public class OpportunityService {
 
         Opportunity opp = new Opportunity();
         opp.setCategory(category);
-        opp.setTitle(request.getTitle());
-        opp.setDescription(request.getDescription());
-        opp.setTargetCustomer(request.getTargetCustomer());
-        opp.setPotentialSolution(request.getPotentialSolution());
-        opp.setRequiredSkills(request.getRequiredSkills());
-        opp.setInitialCostMin(request.getInitialCostMin() != null ? request.getInitialCostMin() : BigDecimal.ZERO);
-        opp.setInitialCostMax(request.getInitialCostMax() != null ? request.getInitialCostMax() : BigDecimal.ZERO);
+        opp.setTitle(request.getTitle().trim());
+        opp.setDescription(request.getDescription().trim());
+        opp.setTargetCustomer(request.getTargetCustomer().trim());
+        opp.setPotentialSolution(request.getPotentialSolution().trim());
+        opp.setRequiredSkills(request.getRequiredSkills().trim());
+        opp.setInitialCostMin(costMin);
+        opp.setInitialCostMax(costMax);
         opp.setPricingModel(request.getPricingModel());
         opp.setDifficulty(request.getDifficulty() != null ? request.getDifficulty() : "MEDIUM");
         opp.setTimeCommitment(request.getTimeCommitment() != null ? request.getTimeCommitment() : "10 hrs/week");
@@ -129,7 +143,7 @@ public class OpportunityService {
         opp.setIsFeatured(false);
         opp.setIsUserSubmitted(true);
         opp.setCreatedByUser(user);
-        opp.setIsApproved(true); // Auto-approve user's own submissions so they can validate immediately
+        opp.setIsApproved(true);
 
         opp = opportunityRepository.save(opp);
         return mapToDto(opp, null, null, null);
@@ -157,43 +171,62 @@ public class OpportunityService {
 
     /**
      * Transparent 0-100 Opportunity Fit Score Calculation:
-     * - Base opportunity score: 40 pts
+     * - Base opportunity score: 40% weight (up to 40 pts)
      * - User budget affordability: up to 25 pts
      * - Time commitment vs user available hours: up to 20 pts
      * - Skill alignment: up to 15 pts
      */
     public int calculateUserFitScore(Opportunity o, UserProfile profile, FinancialProfile finProfile) {
-        int score = (int) (o.getBaseFitScore() * 0.40); // 40% weight on base viability
+        int base = o.getBaseFitScore() != null ? o.getBaseFitScore() : 75;
+        int score = (int) Math.round(base * 0.40);
 
-        // Budget fit:
+        // 1. Budget affordability (up to 25 pts)
         if (finProfile != null && finProfile.getAvailableStartupBudget() != null) {
             BigDecimal budget = finProfile.getAvailableStartupBudget();
-            if (budget.compareTo(o.getInitialCostMax()) >= 0) {
+            BigDecimal costMax = o.getInitialCostMax() != null ? o.getInitialCostMax() : BigDecimal.ZERO;
+            BigDecimal costMin = o.getInitialCostMin() != null ? o.getInitialCostMin() : BigDecimal.ZERO;
+            if (budget.compareTo(costMax) >= 0) {
                 score += 25;
-            } else if (budget.compareTo(o.getInitialCostMin()) >= 0) {
+            } else if (budget.compareTo(costMin) >= 0) {
                 score += 15;
             } else {
                 score += 5;
             }
         } else {
-            score += 15; // default moderate score when profile unset
+            score += 15;
         }
 
-        // Time fit:
+        // 2. Time commitment vs user available weekly hours (up to 20 pts)
+        Integer requiredHours = estimateRequiredHours(o.getTimeCommitment());
         if (profile != null && profile.getAvailableHoursPerWeek() != null) {
-            score += calculateTimeFitPoints(profile.getAvailableHoursPerWeek(), o.getTimeCommitment());
+            int availableHours = profile.getAvailableHoursPerWeek();
+            if (requiredHours != null && requiredHours > 0) {
+                if (availableHours >= requiredHours) {
+                    score += 20;
+                } else if (availableHours >= Math.ceil(requiredHours * 0.7)) {
+                    score += 12;
+                } else {
+                    score += 4;
+                }
+            } else {
+                if (availableHours >= 15) {
+                    score += 20;
+                } else if (availableHours >= 8) {
+                    score += 14;
+                } else {
+                    score += 8;
+                }
+            }
         } else {
             score += 12;
         }
 
-        // Skill alignment:
-        if (profile != null && profile.getSkills() != null && !profile.getSkills().isBlank()) {
-            String userSkills = profile.getSkills().toLowerCase();
-            String oppSkills = o.getRequiredSkills().toLowerCase();
-            String[] tokens = oppSkills.split("[,/\\s]+");
-            long matched = Arrays.stream(tokens)
-                    .filter(token -> token.length() > 3 && userSkills.contains(token))
-                    .count();
+        // 3. Skill alignment (up to 15 pts, includes 2+ character skill tokens like AI, UI, UX, SQL)
+        if (profile != null && profile.getSkills() != null && !profile.getSkills().isBlank()
+                && o.getRequiredSkills() != null && !o.getRequiredSkills().isBlank()) {
+            Set<String> userTokens = tokenizeSkills(profile.getSkills());
+            Set<String> oppTokens = tokenizeSkills(o.getRequiredSkills());
+            long matched = oppTokens.stream().filter(userTokens::contains).count();
             if (matched >= 2) {
                 score += 15;
             } else if (matched == 1) {
@@ -208,21 +241,27 @@ public class OpportunityService {
         return Math.min(99, Math.max(10, score));
     }
 
-    private int calculateTimeFitPoints(int availableHours, String timeCommitment) {
-        if (timeCommitment != null && !timeCommitment.isBlank()) {
-            Matcher m = HOURS_PATTERN.matcher(timeCommitment);
-            if (m.find()) {
-                int minRequired = Integer.parseInt(m.group());
-                int maxRequired = m.find() ? Integer.parseInt(m.group()) : minRequired;
-                if (availableHours >= maxRequired) return 20;
-                if (availableHours >= minRequired) return 15;
-                if (availableHours * 2 >= minRequired) return 10;
-                return 4;
-            }
+    public Integer estimateRequiredHours(String timeCommitment) {
+        if (timeCommitment == null || timeCommitment.isBlank()) {
+            return null;
         }
-        if (availableHours >= 15) return 20;
-        if (availableHours >= 8) return 14;
-        return 8;
+        Matcher m = HOURS_PATTERN.matcher(timeCommitment);
+        if (!m.find()) {
+            return null;
+        }
+        double first = Double.parseDouble(m.group(1));
+        if (m.group(2) != null) {
+            double second = Double.parseDouble(m.group(2));
+            return (int) Math.round((first + second) / 2.0);
+        }
+        return (int) Math.round(first);
+    }
+
+    private Set<String> tokenizeSkills(String raw) {
+        return Arrays.stream(raw.toLowerCase(Locale.ROOT).split("[,;/\\s]+"))
+                .map(s -> s.replaceAll("^[^a-z0-9#+]+|[^a-z0-9#+]+$", ""))
+                .filter(s -> s.length() >= 2)
+                .collect(Collectors.toSet());
     }
 
     public OpportunityDto mapToDto(Opportunity o, Set<Long> savedIds, UserProfile profile, FinancialProfile finProfile) {
@@ -244,6 +283,7 @@ public class OpportunityService {
         dto.setCompetitionNotes(o.getCompetitionNotes());
         dto.setDifficulty(o.getDifficulty());
         dto.setTimeCommitment(o.getTimeCommitment());
+        dto.setEstimatedWeeklyHours(estimateRequiredHours(o.getTimeCommitment()));
         dto.setBusinessModel(o.getBusinessModel());
         dto.setValidationStatus(o.getValidationStatus());
         dto.setBaseFitScore(o.getBaseFitScore());

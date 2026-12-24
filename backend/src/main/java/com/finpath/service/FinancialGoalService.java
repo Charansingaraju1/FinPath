@@ -43,20 +43,46 @@ public class FinancialGoalService {
     public FinancialGoalDto getActiveGoal(Long userId) {
         FinancialGoal goal = goalRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(userId, "ACTIVE")
                 .orElse(null);
+        if (goal == null) {
+            List<FinancialGoal> all = goalRepository.findByUserIdOrderByDeadlineAsc(userId);
+            if (!all.isEmpty()) {
+                goal = all.get(0);
+            }
+        }
         return goal != null ? mapToDto(goal) : null;
     }
 
     @Transactional
     public FinancialGoalDto createGoal(User user, FinancialGoalDto dto) {
+        if (dto.getTitle() == null || dto.getTitle().isBlank()) {
+            throw new BadRequestException("Goal title is required");
+        }
+        if (dto.getTargetAmount() == null || dto.getTargetAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BadRequestException("Target amount must be greater than zero");
+        }
+        BigDecimal allocated = dto.getCurrentAllocated() != null ? dto.getCurrentAllocated() : BigDecimal.ZERO;
+        if (allocated.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException("Current allocated amount cannot be negative");
+        }
+
+        // Demote previously active primary goals so the newly created goal is cleanly the primary active target
+        List<FinancialGoal> existing = goalRepository.findByUserIdOrderByDeadlineAsc(user.getId());
+        for (FinancialGoal g : existing) {
+            if ("ACTIVE".equals(g.getStatus())) {
+                g.setStatus("PAUSED");
+                goalRepository.save(g);
+            }
+        }
+
         FinancialGoal goal = new FinancialGoal();
         goal.setUser(user);
-        goal.setGoalType(dto.getGoalType() != null ? dto.getGoalType() : "SAVINGS");
-        goal.setTitle(dto.getTitle());
+        goal.setGoalType(dto.getGoalType() != null && !dto.getGoalType().isBlank() ? dto.getGoalType().trim() : "SAVINGS");
+        goal.setTitle(dto.getTitle().trim());
         goal.setTargetAmount(dto.getTargetAmount());
-        goal.setCurrentAllocated(dto.getCurrentAllocated() != null ? dto.getCurrentAllocated() : BigDecimal.ZERO);
+        goal.setCurrentAllocated(allocated);
         goal.setDeadline(dto.getDeadline() != null ? dto.getDeadline() : LocalDate.now().plusMonths(6));
-        goal.setPriority(dto.getPriority() != null ? dto.getPriority() : "MEDIUM");
-        goal.setCurrency(dto.getCurrency() != null ? dto.getCurrency() : "INR");
+        goal.setPriority(dto.getPriority() != null && !dto.getPriority().isBlank() ? dto.getPriority().trim() : "MEDIUM");
+        goal.setCurrency(dto.getCurrency() != null && !dto.getCurrency().isBlank() ? dto.getCurrency().trim().toUpperCase() : "INR");
         goal.setStatus("ACTIVE");
 
         goal = goalRepository.save(goal);
@@ -68,33 +94,75 @@ public class FinancialGoalService {
         FinancialGoal goal = goalRepository.findByIdAndUserId(goalId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Goal not found"));
 
-        if (dto.getGoalType() != null) goal.setGoalType(dto.getGoalType());
+        if (dto.getGoalType() != null && !dto.getGoalType().isBlank()) goal.setGoalType(dto.getGoalType().trim());
         if (dto.getTitle() != null) {
-            if (dto.getTitle().isBlank()) throw new BadRequestException("Goal title cannot be blank");
+            if (dto.getTitle().isBlank()) {
+                throw new BadRequestException("Goal title cannot be blank");
+            }
             goal.setTitle(dto.getTitle().trim());
         }
         if (dto.getTargetAmount() != null) {
-            if (dto.getTargetAmount().compareTo(BigDecimal.ZERO) <= 0) throw new BadRequestException("Target amount must be positive");
+            if (dto.getTargetAmount().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BadRequestException("Target amount must be greater than zero");
+            }
             goal.setTargetAmount(dto.getTargetAmount());
         }
         if (dto.getCurrentAllocated() != null) {
-            if (dto.getCurrentAllocated().compareTo(BigDecimal.ZERO) < 0) throw new BadRequestException("Allocated amount cannot be negative");
+            if (dto.getCurrentAllocated().compareTo(BigDecimal.ZERO) < 0) {
+                throw new BadRequestException("Current allocated amount cannot be negative");
+            }
             goal.setCurrentAllocated(dto.getCurrentAllocated());
         }
         if (dto.getDeadline() != null) goal.setDeadline(dto.getDeadline());
-        if (dto.getPriority() != null) goal.setPriority(dto.getPriority());
-        if (dto.getCurrency() != null) goal.setCurrency(dto.getCurrency());
-        if (dto.getStatus() != null) goal.setStatus(dto.getStatus());
+        if (dto.getPriority() != null && !dto.getPriority().isBlank()) goal.setPriority(dto.getPriority().trim());
+        if (dto.getCurrency() != null && !dto.getCurrency().isBlank()) goal.setCurrency(dto.getCurrency().trim().toUpperCase());
+        if (dto.getStatus() != null && !dto.getStatus().isBlank()) {
+            String nextStatus = dto.getStatus().trim().toUpperCase();
+            if ("ACTIVE".equals(nextStatus)) {
+                demoteOtherActiveGoals(userId, goalId);
+            }
+            goal.setStatus(nextStatus);
+        }
 
         goal = goalRepository.save(goal);
         return mapToDto(goal);
     }
 
     @Transactional
+    public FinancialGoalDto activateGoal(Long goalId, Long userId) {
+        FinancialGoal goal = goalRepository.findByIdAndUserId(goalId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Goal not found"));
+        demoteOtherActiveGoals(userId, goalId);
+        goal.setStatus("ACTIVE");
+        goal = goalRepository.save(goal);
+        return mapToDto(goal);
+    }
+
+    private void demoteOtherActiveGoals(Long userId, Long activeGoalId) {
+        List<FinancialGoal> all = goalRepository.findByUserIdOrderByDeadlineAsc(userId);
+        for (FinancialGoal other : all) {
+            if (!other.getId().equals(activeGoalId) && "ACTIVE".equals(other.getStatus())) {
+                other.setStatus("PAUSED");
+                goalRepository.save(other);
+            }
+        }
+    }
+
+    @Transactional
     public void deleteGoal(Long goalId, Long userId) {
         FinancialGoal goal = goalRepository.findByIdAndUserId(goalId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Goal not found"));
+        boolean wasActive = "ACTIVE".equals(goal.getStatus());
         goalRepository.delete(goal);
+
+        if (wasActive) {
+            List<FinancialGoal> remaining = goalRepository.findByUserIdOrderByDeadlineAsc(userId);
+            if (!remaining.isEmpty() && remaining.stream().noneMatch(g -> "ACTIVE".equals(g.getStatus()))) {
+                FinancialGoal next = remaining.get(0);
+                next.setStatus("ACTIVE");
+                goalRepository.save(next);
+            }
+        }
     }
 
     public GoalAssessmentDto assessGoal(Long goalId, Long userId) {
@@ -125,7 +193,8 @@ public class FinancialGoalService {
         dto.setRequiredMonthlyContribution(reqMonthly);
 
         if (goal.getTargetAmount() != null && goal.getTargetAmount().compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal progress = goal.getCurrentAllocated()
+            BigDecimal allocated = goal.getCurrentAllocated() != null ? goal.getCurrentAllocated() : BigDecimal.ZERO;
+            BigDecimal progress = allocated.max(BigDecimal.ZERO)
                     .multiply(BigDecimal.valueOf(100))
                     .divide(goal.getTargetAmount(), 1, RoundingMode.HALF_UP);
             dto.setProgressPercentage(progress.min(BigDecimal.valueOf(100)));

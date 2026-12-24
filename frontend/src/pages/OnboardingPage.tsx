@@ -1,25 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { formatCurrency } from '../utils/formatters';
 import {
   User,
-  DollarSign,
+  IndianRupee,
   Target,
   Wrench,
   Search,
   Check,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
-  Save
+  Sparkles
 } from 'lucide-react';
 
 export const OnboardingPage: React.FC = () => {
   const [currentStep, setCurrentStep] = useState(1);
   const [saving, setSaving] = useState(false);
-  const [draftSavedMsg, setDraftSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const { user, updateUserContext } = useAuth();
@@ -49,109 +47,35 @@ export const OnboardingPage: React.FC = () => {
   const [targetAmount, setTargetAmount] = useState<number>(500000);
   const [currentAllocated, setCurrentAllocated] = useState<number>(120000);
   const [deadlineMonths, setDeadlineMonths] = useState<number>(6);
-  const [priority, setPriority] = useState('HIGH');
-  const [currency, setCurrency] = useState('INR');
+  const priority = 'HIGH';
+  const currency = 'INR';
 
   // Step 4: Skills & Capabilities
   const [skills, setSkills] = useState('Basic Web Design, Customer Support, Spreadsheet Automation');
   const [experienceLevel, setExperienceLevel] = useState('Intermediate');
-  const [interests, setInterests] = useState('');
   const [availableHours, setAvailableHours] = useState<number>(10);
   const [equipment, setEquipment] = useState('Laptop, reliable Wi-Fi, smartphone');
-  const [willingnessToLearn, setWillingnessToLearn] = useState(true);
+  const willingnessToLearn = true;
   const [preferredModel, setPreferredModel] = useState('Productized Service / Freelance');
 
   // Step 5: Problem Discovery
-  const [experiencedProblems, setExperiencedProblems] = useState('');
   const [noticedProblems, setNoticedProblems] = useState('');
   const [targetGroup, setTargetGroup] = useState('Local neighborhood small businesses');
-  const [realisticSolution, setRealisticSolution] = useState('');
   const [priorConversations, setPriorConversations] = useState(false);
-
-  // Preserve saved progress when revisiting or refreshing onboarding
-  useEffect(() => {
-    let active = true;
-    const loadExisting = async () => {
-      try {
-        const [p, fp] = await Promise.allSettled([
-          api.getProfile(),
-          api.getFinancialProfile(),
-        ]);
-        if (!active) return;
-
-        if (p.status === 'fulfilled' && p.value) {
-          const prof = p.value;
-          if (prof.displayName) setDisplayName(prof.displayName);
-          if (prof.ageRange) setAgeRange(prof.ageRange);
-          if (prof.country) setCountry(prof.country);
-          if (prof.stateRegion) setStateRegion(prof.stateRegion);
-          if (prof.educationEmploymentStatus) setEducationStatus(prof.educationEmploymentStatus);
-          if (prof.occupation) setOccupation(prof.occupation);
-          if (prof.skills) setSkills(prof.skills);
-          if (prof.experienceLevel) setExperienceLevel(prof.experienceLevel);
-          if (prof.interests) setInterests(prof.interests);
-          if (prof.availableHoursPerWeek) setAvailableHours(prof.availableHoursPerWeek);
-          if (prof.equipmentResources) setEquipment(prof.equipmentResources);
-          if (prof.willingnessToLearn !== undefined) setWillingnessToLearn(prof.willingnessToLearn);
-          if (prof.preferredIncomeModel) setPreferredModel(prof.preferredIncomeModel);
-          if (prof.experiencedProblems) setExperiencedProblems(prof.experiencedProblems);
-          if (prof.noticedProblems) setNoticedProblems(prof.noticedProblems);
-          if (prof.targetCustomerGroup) setTargetGroup(prof.targetCustomerGroup);
-          if (prof.realisticSolution) setRealisticSolution(prof.realisticSolution);
-          if (prof.spokenWithCustomers !== undefined) setPriorConversations(prof.spokenWithCustomers);
-        }
-
-        if (fp.status === 'fulfilled' && fp.value && (fp.value.monthlyTakeHomeIncome || 0) > 0) {
-          const fin = fp.value;
-          setIncome(fin.monthlyTakeHomeIncome ?? 65000);
-          setEssentialExpenses(fin.monthlyEssentialExpenses ?? 30000);
-          setDiscretionaryExpenses(fin.monthlyDiscretionaryExpenses ?? 8000);
-          setDebtRepayments(fin.monthlyDebtRepayments ?? 0);
-          setCurrentSavings(fin.currentSavings ?? 0);
-          setOtherIncome(fin.otherRecurringIncome ?? 0);
-          setStartupBudget(fin.availableStartupBudget ?? 0);
-          setDebtIncluded(Boolean(fin.debtIncludedInExpenses));
-        }
-      } catch {
-        // Ignore silent fetch failures on fresh users
-      }
-    };
-    loadExisting();
-    return () => { active = false; };
-  }, []);
 
   // Helper calculation for Step 2 preview:
   const monthlySurplus = income + otherIncome - (essentialExpenses + discretionaryExpenses + (debtIncluded ? 0 : debtRepayments));
 
-  const validateCurrentStep = (): boolean => {
-    if (currentStep === 1 && !displayName.trim()) {
-      setError('Please enter a display name before proceeding.');
-      return false;
-    }
-    if (currentStep === 2 && (income < 0 || essentialExpenses < 0 || discretionaryExpenses < 0 || debtRepayments < 0 || currentSavings < 0 || startupBudget < 0)) {
-      setError('Financial values cannot be negative.');
-      return false;
-    }
-    if (currentStep === 3) {
-      if (!goalTitle.trim()) {
-        setError('Please provide a title for your target goal.');
-        return false;
-      }
-      if (targetAmount <= 0) {
-        setError('Goal target amount must be greater than zero.');
-        return false;
-      }
-      if (currentAllocated < 0) {
-        setError('Allocated amount cannot be negative.');
-        return false;
-      }
-    }
-    return true;
-  };
-
   const handleNext = () => {
     setError(null);
-    if (!validateCurrentStep()) return;
+    if (currentStep === 2 && (income < 0 || essentialExpenses < 0 || discretionaryExpenses < 0 || debtRepayments < 0 || currentSavings < 0 || otherIncome < 0 || startupBudget < 0)) {
+      setError('Financial amounts cannot be negative.');
+      return;
+    }
+    if (currentStep === 3 && (!goalTitle.trim() || targetAmount <= 0 || currentAllocated < 0)) {
+      setError('Please enter a valid goal title, positive target amount, and non-negative allocation.');
+      return;
+    }
     if (currentStep < 5) {
       setCurrentStep(currentStep + 1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -166,67 +90,46 @@ export const OnboardingPage: React.FC = () => {
     }
   };
 
-  const saveProfileAndFinances = async (markCompleted: boolean) => {
-    await api.updateProfile({
-      displayName: displayName.trim() || user?.displayName,
-      ageRange,
-      country,
-      stateRegion,
-      educationEmploymentStatus: educationStatus,
-      occupation,
-      skills,
-      experienceLevel,
-      interests,
-      availableHoursPerWeek: availableHours,
-      equipmentResources: equipment,
-      willingnessToLearn,
-      preferredIncomeModel: preferredModel,
-      onboardingCompleted: markCompleted,
-      experiencedProblems,
-      noticedProblems,
-      targetCustomerGroup: targetGroup,
-      realisticSolution,
-      spokenWithCustomers: priorConversations,
-    });
-
-    await api.updateFinancialProfile({
-      monthlyTakeHomeIncome: income,
-      monthlyEssentialExpenses: essentialExpenses,
-      monthlyDiscretionaryExpenses: discretionaryExpenses,
-      monthlyDebtRepayments: debtRepayments,
-      currentSavings,
-      otherRecurringIncome: otherIncome,
-      availableStartupBudget: startupBudget,
-      debtIncludedInExpenses: debtIncluded,
-    });
-  };
-
-  const handleSaveDraft = async () => {
+  const handleFinish = async () => {
+    if (!goalTitle.trim() || targetAmount <= 0) {
+      setError('Please ensure your goal title and target amount are valid before completing onboarding.');
+      return;
+    }
     try {
       setSaving(true);
       setError(null);
-      await saveProfileAndFinances(false);
-      updateUserContext({ displayName: displayName.trim() || user?.displayName });
-      setDraftSavedMsg('Progress saved');
-      setTimeout(() => setDraftSavedMsg(null), 3000);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to save draft progress.');
-    } finally {
-      setSaving(false);
-    }
-  };
 
-  const handleFinish = async () => {
-    setError(null);
-    if (!goalTitle.trim() || targetAmount <= 0) {
-      setError('Please enter a valid goal title and positive target amount in Step 3.');
-      return;
-    }
+      // Save user profile including Step 5 problem discovery fields
+      await api.updateProfile({
+        displayName: displayName.trim(),
+        ageRange,
+        country: country.trim(),
+        stateRegion: stateRegion.trim(),
+        educationEmploymentStatus: educationStatus,
+        occupation: occupation.trim(),
+        skills: skills.trim(),
+        experienceLevel,
+        availableHoursPerWeek: availableHours,
+        equipmentResources: equipment.trim(),
+        willingnessToLearn,
+        preferredIncomeModel: preferredModel,
+        noticedProblems: noticedProblems.trim(),
+        targetCustomerGroup: targetGroup.trim(),
+        spokenWithCustomers: priorConversations,
+        onboardingCompleted: true,
+      });
 
-    try {
-      setSaving(true);
-
-      await saveProfileAndFinances(true);
+      // Save financial profile
+      await api.updateFinancialProfile({
+        monthlyTakeHomeIncome: income,
+        monthlyEssentialExpenses: essentialExpenses,
+        monthlyDiscretionaryExpenses: discretionaryExpenses,
+        monthlyDebtRepayments: debtRepayments,
+        currentSavings,
+        otherRecurringIncome: otherIncome,
+        availableStartupBudget: startupBudget,
+        debtIncludedInExpenses: debtIncluded,
+      });
 
       // Calculate target deadline date
       const targetDate = new Date();
@@ -235,7 +138,7 @@ export const OnboardingPage: React.FC = () => {
 
       // Save financial goal
       const createdGoal = await api.createGoal({
-        title: goalTitle.trim(),
+        title: goalTitle,
         goalType,
         targetAmount,
         currentAllocated,
@@ -250,7 +153,7 @@ export const OnboardingPage: React.FC = () => {
         durationMonths: deadlineMonths,
       });
 
-      updateUserContext({ onboardingCompleted: true, displayName: displayName.trim() || user?.displayName });
+      updateUserContext({ onboardingCompleted: true, displayName });
       navigate('/dashboard');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to save onboarding progress.');
@@ -261,7 +164,7 @@ export const OnboardingPage: React.FC = () => {
 
   const steps = [
     { number: 1, title: 'Profile', icon: User },
-    { number: 2, title: 'Finances', icon: DollarSign },
+    { number: 2, title: 'Finances', icon: IndianRupee },
     { number: 3, title: 'Goal', icon: Target },
     { number: 4, title: 'Skills', icon: Wrench },
     { number: 5, title: 'Problems', icon: Search },
@@ -270,66 +173,48 @@ export const OnboardingPage: React.FC = () => {
   return (
     <div className="min-h-screen py-12 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto text-left">
       {/* Wizard Header & Progress Bar */}
-      <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-3xl font-bold text-[#49362E]">Set Up Your FinPath</h1>
-          <p className="mt-1 text-sm text-[#79675E]">
-            Step {currentStep} of 5 — Answer a few questions to build your customized plan and discover matching opportunities.
-          </p>
+      <div className="mb-8">
+        <h1 className="font-display text-3xl font-bold text-[#49362E]">Set Up Your FinPath</h1>
+        <p className="mt-1 text-sm text-[#79675E]">
+          Step {currentStep} of 5 — Answer a few questions to build your customized plan and discover matching opportunities.
+        </p>
+
+        {/* Stepper visual */}
+        <div className="mt-6 flex items-center justify-between relative">
+          <div className="absolute top-1/2 left-0 w-full h-1 bg-[#E5D8CB] -translate-y-1/2 -z-0" />
+          <div
+            className="absolute top-1/2 left-0 h-1 bg-[#C74634] -translate-y-1/2 transition-all duration-300 -z-0"
+            style={{ width: `${((currentStep - 1) / 4) * 100}%` }}
+          />
+
+          {steps.map((s) => {
+            const Icon = s.icon;
+            const isDone = currentStep > s.number;
+            const isCurrent = currentStep === s.number;
+
+            return (
+              <div key={s.number} className="relative z-10 flex flex-col items-center">
+                <button
+                  type="button"
+                  onClick={() => s.number < currentStep && setCurrentStep(s.number)}
+                  disabled={s.number > currentStep}
+                  className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm transition-all ${
+                    isDone
+                      ? 'bg-[#356B4B] text-white shadow-xs'
+                      : isCurrent
+                      ? 'bg-[#C74634] text-white ring-4 ring-[#C74634]/20 shadow-md scale-105'
+                      : 'bg-[#FFF9F1] text-[#79675E] border-2 border-[#E5D8CB]'
+                  }`}
+                >
+                  {isDone ? <Check className="w-5 h-5" /> : <Icon className="w-4 h-4" />}
+                </button>
+                <span className={`text-xs mt-1.5 font-semibold ${isCurrent ? 'text-[#C74634]' : 'text-[#79675E]'}`}>
+                  {s.title}
+                </span>
+              </div>
+            );
+          })}
         </div>
-        <div className="flex items-center gap-3">
-          {draftSavedMsg && (
-            <span className="text-xs font-semibold text-[#356B4B] bg-[#DCE8DE] px-3 py-1 rounded-full">
-              {draftSavedMsg}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold text-[#49362E] bg-[#FFF9F1] border border-[#E5D8CB] hover:bg-[#F4E2D9] shadow-2xs transition-colors"
-          >
-            <Save className="w-3.5 h-3.5 text-[#C74634]" />
-            Save Progress
-          </button>
-        </div>
-      </div>
-
-      {/* Stepper visual */}
-      <div className="mb-8 flex items-center justify-between relative">
-        <div className="absolute top-1/2 left-0 w-full h-1 bg-[#E5D8CB] -translate-y-1/2 -z-0" />
-        <div
-          className="absolute top-1/2 left-0 h-1 bg-[#C74634] -translate-y-1/2 transition-all duration-300 -z-0"
-          style={{ width: `${((currentStep - 1) / 4) * 100}%` }}
-        />
-
-        {steps.map((s) => {
-          const Icon = s.icon;
-          const isDone = currentStep > s.number;
-          const isCurrent = currentStep === s.number;
-
-          return (
-            <div key={s.number} className="relative z-10 flex flex-col items-center">
-              <button
-                type="button"
-                onClick={() => s.number <= currentStep && setCurrentStep(s.number)}
-                disabled={s.number > currentStep}
-                className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm transition-all ${
-                  isDone
-                    ? 'bg-[#356B4B] text-white shadow-xs cursor-pointer'
-                    : isCurrent
-                    ? 'bg-[#C74634] text-white ring-4 ring-[#C74634]/20 shadow-md scale-105'
-                    : 'bg-[#FFF9F1] text-[#79675E] border-2 border-[#E5D8CB]'
-                }`}
-              >
-                {isDone ? <Check className="w-5 h-5" /> : <Icon className="w-4 h-4" />}
-              </button>
-              <span className={`text-xs mt-1.5 font-semibold ${isCurrent ? 'text-[#C74634]' : 'text-[#79675E]'}`}>
-                {s.title}
-              </span>
-            </div>
-          );
-        })}
       </div>
 
       {error && (
@@ -361,7 +246,7 @@ export const OnboardingPage: React.FC = () => {
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="e.g. Aarav Sharma"
+                  placeholder="e.g. Alex Chen"
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
                 />
               </div>
@@ -390,7 +275,7 @@ export const OnboardingPage: React.FC = () => {
                   type="text"
                   value={country}
                   onChange={(e) => setCountry(e.target.value)}
-                  placeholder="e.g. India"
+                  placeholder="e.g. United States, India, Canada"
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
                 />
               </div>
@@ -403,7 +288,7 @@ export const OnboardingPage: React.FC = () => {
                   type="text"
                   value={stateRegion}
                   onChange={(e) => setStateRegion(e.target.value)}
-                  placeholder="e.g. Karnataka, Maharashtra, Delhi"
+                  placeholder="e.g. California, Ontario, Maharashtra"
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
                 />
               </div>
@@ -434,7 +319,7 @@ export const OnboardingPage: React.FC = () => {
                   type="text"
                   value={occupation}
                   onChange={(e) => setOccupation(e.target.value)}
-                  placeholder="e.g. Computer Science student, Junior analyst"
+                  placeholder="e.g. Computer Science student, Retail assistant"
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
                 />
               </div>
@@ -462,7 +347,7 @@ export const OnboardingPage: React.FC = () => {
                 <input
                   type="number"
                   min="0"
-                  step="1000"
+                  step="any"
                   value={income}
                   onChange={(e) => setIncome(Number(e.target.value))}
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
@@ -472,17 +357,17 @@ export const OnboardingPage: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
-                  Other Recurring Income (Optional, ₹)
+                  Other Monthly Income (₹)
                 </label>
                 <input
                   type="number"
                   min="0"
-                  step="500"
+                  step="any"
                   value={otherIncome}
                   onChange={(e) => setOtherIncome(Number(e.target.value))}
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
                 />
-                <span className="text-[11px] text-[#79675E]">Stipend, side retainers, or rental share</span>
+                <span className="text-[11px] text-[#79675E]">Side projects, consulting, or allowances</span>
               </div>
 
               <div>
@@ -492,7 +377,7 @@ export const OnboardingPage: React.FC = () => {
                 <input
                   type="number"
                   min="0"
-                  step="500"
+                  step="any"
                   value={essentialExpenses}
                   onChange={(e) => setEssentialExpenses(Number(e.target.value))}
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
@@ -507,7 +392,7 @@ export const OnboardingPage: React.FC = () => {
                 <input
                   type="number"
                   min="0"
-                  step="500"
+                  step="any"
                   value={discretionaryExpenses}
                   onChange={(e) => setDiscretionaryExpenses(Number(e.target.value))}
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
@@ -522,26 +407,12 @@ export const OnboardingPage: React.FC = () => {
                 <input
                   type="number"
                   min="0"
-                  step="500"
+                  step="any"
                   value={debtRepayments}
                   onChange={(e) => setDebtRepayments(Number(e.target.value))}
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
                 />
                 <span className="text-[11px] text-[#79675E]">Student loans, EMIs, or credit card dues</span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
-                  Current Liquid Savings (₹)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="1000"
-                  value={currentSavings}
-                  onChange={(e) => setCurrentSavings(Number(e.target.value))}
-                  className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
-                />
               </div>
 
               <div className="sm:col-span-2 p-3.5 bg-[#F6E9D8] rounded-xl border border-[#E5D8CB] flex items-center justify-between">
@@ -560,14 +431,28 @@ export const OnboardingPage: React.FC = () => {
                 <span className="text-[11px] text-[#79675E] hidden sm:inline">(Prevents double counting)</span>
               </div>
 
-              <div className="sm:col-span-2">
+              <div>
+                <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
+                  Current Liquid Savings (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={currentSavings}
+                  onChange={(e) => setCurrentSavings(Number(e.target.value))}
+                  className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
+                />
+              </div>
+
+              <div>
                 <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
                   Available Startup Budget (₹)
                 </label>
                 <input
                   type="number"
                   min="0"
-                  step="1000"
+                  step="any"
                   value={startupBudget}
                   onChange={(e) => setStartupBudget(Number(e.target.value))}
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
@@ -640,28 +525,12 @@ export const OnboardingPage: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
-                  Currency
-                </label>
-                <select
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
-                >
-                  <option value="INR">INR (₹ Indian Rupee)</option>
-                  <option value="USD">USD ($ US Dollar)</option>
-                  <option value="EUR">EUR (€ Euro)</option>
-                  <option value="GBP">GBP (£ British Pound)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
-                  Target Amount ({currency})
+                  Target Amount (₹)
                 </label>
                 <input
                   type="number"
-                  min="100"
-                  step="5000"
+                  min="1000"
+                  step="any"
                   value={targetAmount}
                   onChange={(e) => setTargetAmount(Number(e.target.value))}
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
@@ -670,12 +539,12 @@ export const OnboardingPage: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
-                  Amount Already Allocated ({currency})
+                  Amount Already Allocated (₹)
                 </label>
                 <input
                   type="number"
                   min="0"
-                  step="1000"
+                  step="any"
                   value={currentAllocated}
                   onChange={(e) => setCurrentAllocated(Number(e.target.value))}
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
@@ -696,28 +565,13 @@ export const OnboardingPage: React.FC = () => {
                   <option value={12}>12 Months (Comprehensive annual plan)</option>
                 </select>
               </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
-                  Priority Level
-                </label>
-                <select
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
-                >
-                  <option value="HIGH">High Priority</option>
-                  <option value="MEDIUM">Medium Priority</option>
-                  <option value="LOW">Low Priority</option>
-                </select>
-              </div>
             </div>
 
             {/* Calculated Monthly Hurdle preview */}
             <div className="p-4 bg-[#F6E9D8] rounded-xl border border-[#E5D8CB] flex items-center justify-between text-xs">
               <span className="font-semibold text-[#49362E]">Required Average Monthly Contribution:</span>
               <span className="font-bold text-[#C74634] text-base">
-                {formatCurrency(Math.max(0, Math.round((targetAmount - currentAllocated) / deadlineMonths)), currency)}/mo
+                {formatCurrency(Math.max(0, Math.round((targetAmount - currentAllocated) / deadlineMonths)))}/mo
               </span>
             </div>
           </div>
@@ -745,19 +599,6 @@ export const OnboardingPage: React.FC = () => {
                   value={skills}
                   onChange={(e) => setSkills(e.target.value)}
                   placeholder="e.g. Web design, Excel spreadsheets, social media copywriting, tutoring physics..."
-                  className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
-                  Domains & Topics of Interest (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={interests}
-                  onChange={(e) => setInterests(e.target.value)}
-                  placeholder="e.g. Local healthcare clinics, EdTech, Retail automation"
                   className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
                 />
               </div>
@@ -804,7 +645,6 @@ export const OnboardingPage: React.FC = () => {
                     className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
                   >
                     <option value="Productized Service / Freelance">Productized Service / Freelancing</option>
-                    <option value="Employment">Full-time / Part-time Employment</option>
                     <option value="Local Business Services">Local Community / Business Services</option>
                     <option value="Digital Products / Templates">Digital Assets & Guides</option>
                     <option value="Micro-SaaS">Micro-SaaS / Software Tool</option>
@@ -825,19 +665,6 @@ export const OnboardingPage: React.FC = () => {
                   />
                 </div>
               </div>
-
-              <div className="p-3.5 bg-[#F6E9D8] rounded-xl border border-[#E5D8CB] flex items-center gap-3">
-                <input
-                  type="checkbox"
-                  id="willingnessToLearnCheck"
-                  checked={willingnessToLearn}
-                  onChange={(e) => setWillingnessToLearn(e.target.checked)}
-                  className="w-4 h-4 text-[#C74634] rounded accent-[#C74634]"
-                />
-                <label htmlFor="willingnessToLearnCheck" className="text-xs font-semibold text-[#49362E] cursor-pointer">
-                  I am open to learning new tools or practical skills to execute my roadmap
-                </label>
-              </div>
             </div>
           </div>
         )}
@@ -850,27 +677,14 @@ export const OnboardingPage: React.FC = () => {
             <div>
               <h2 className="font-display text-2xl font-bold text-[#49362E]">Problem Discovery</h2>
               <p className="text-sm text-[#79675E] mt-1">
-                The most sustainable businesses solve real customer headaches. These optional inputs are saved to your profile to guide opportunity matching.
+                The most sustainable businesses solve real customer headaches. These optional inputs help identify opportunities.
               </p>
             </div>
 
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
-                  What recurring problems have you personally experienced? (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={experiencedProblems}
-                  onChange={(e) => setExperiencedProblems(e.target.value)}
-                  placeholder="e.g. Tracking freelance invoices, slow clinic wait times..."
-                  className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
-                  Recurring problems you notice in small businesses, students, or households (Optional)
+                  Recurring problems you notice in small businesses, students, or households:
                 </label>
                 <textarea
                   rows={2}
@@ -881,32 +695,17 @@ export const OnboardingPage: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div>
-                  <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
-                    Which customer group do you want to help?
-                  </label>
-                  <input
-                    type="text"
-                    value={targetGroup}
-                    onChange={(e) => setTargetGroup(e.target.value)}
-                    placeholder="e.g. Independent salon owners, high school parents"
-                    className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
-                    What solutions can you realistically deliver? (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={realisticSolution}
-                    onChange={(e) => setRealisticSolution(e.target.value)}
-                    placeholder="e.g. WhatsApp booking reminders, 1-on-1 tutoring"
-                    className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-bold text-[#49362E] uppercase tracking-wider mb-1.5">
+                  Which customer group do you most want to help?
+                </label>
+                <input
+                  type="text"
+                  value={targetGroup}
+                  onChange={(e) => setTargetGroup(e.target.value)}
+                  placeholder="e.g. Independent salon owners, high school parents, freelance agencies"
+                  className="w-full px-4 py-3 rounded-xl border border-[#E5D8CB] bg-white text-sm text-[#49362E] focus:outline-hidden focus:border-[#C74634]"
+                />
               </div>
 
               <div className="p-3.5 bg-[#F6E9D8] rounded-xl border border-[#E5D8CB] flex items-center gap-3">

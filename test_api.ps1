@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 $headers = @{ "Content-Type" = "application/json" }
@@ -123,7 +123,7 @@ $regEmail = "qa_tester_" + (Get-Random) + "@example.com"
 $regUser = @{
     email = $regEmail
     password = "SecurePassword123!"
-    fullName = "QA Test User"
+    displayName = "QA Test User"
 } | ConvertTo-Json
 $regRaw = Invoke-RestMethod -Uri "http://localhost:8080/api/auth/register" -Method Post -Headers $headers -Body $regUser
 $regAuth = $regRaw.data

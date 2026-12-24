@@ -1,6 +1,11 @@
 package com.finpath.dto;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
+
 public class UserProfileDto {
+    @Size(max = 120, message = "Display name must be at most 120 characters")
     private String displayName;
     private String ageRange;
     private String country;
@@ -10,7 +15,11 @@ public class UserProfileDto {
     private String skills;
     private String experienceLevel;
     private String interests;
+
+    @Min(value = 0, message = "Available hours per week cannot be negative")
+    @Max(value = 168, message = "Available hours per week cannot exceed 168")
     private Integer availableHoursPerWeek;
+
     private String equipmentResources;
     private Boolean willingnessToLearn;
     private String preferredIncomeModel;

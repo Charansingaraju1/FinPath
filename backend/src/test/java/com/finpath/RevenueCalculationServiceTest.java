@@ -99,4 +99,17 @@ class RevenueCalculationServiceTest {
         assertTrue(comparison.getOptimistic().getGrossRevenue().compareTo(comparison.getBase().getGrossRevenue()) > 0);
         assertTrue(comparison.getBase().getGrossRevenue().compareTo(comparison.getConservative().getGrossRevenue()) > 0);
     }
+
+    @Test
+    @DisplayName("Should preserve explicit 0% conversion rate without silently replacing it with 5%")
+    void testExplicitZeroConversionRate() {
+        RevenueCalculatorRequest req = new RevenueCalculatorRequest();
+        req.setPricePerCustomer(new BigDecimal("1000.00"));
+        req.setExpectedCustomers(5);
+        req.setConversionRate(BigDecimal.ZERO);
+
+        RevenueCalculatorResult result = revenueService.calculateScenario(req, "Base", 1.0, 1.0, 1.0);
+        assertEquals(0, result.getRequiredLeads());
+        assertTrue(result.getFeasibilityNotice().contains("0%"));
+    }
 }

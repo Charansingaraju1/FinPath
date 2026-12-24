@@ -6,6 +6,7 @@ import com.finpath.entity.CustomerInterviewNote;
 import com.finpath.entity.Opportunity;
 import com.finpath.entity.OpportunityValidation;
 import com.finpath.entity.User;
+import com.finpath.exception.BadRequestException;
 import com.finpath.exception.ResourceNotFoundException;
 import com.finpath.repository.CustomerInterviewNoteRepository;
 import com.finpath.repository.OpportunityRepository;
@@ -16,11 +17,18 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
-@Transactional
+@Transactional(readOnly = true)
 public class OpportunityValidationService {
+
+    private static final Set<String> VALID_STAGES = Set.of(
+            "NOT_STARTED", "RESEARCHING", "INTERVIEWING",
+            "PROBLEM_CONFIRMED", "WILLINGNESS_TO_PAY_TESTED",
+            "READY_TO_BUILD", "REJECTED"
+    );
 
     private final OpportunityValidationRepository validationRepository;
     private final OpportunityRepository opportunityRepository;
@@ -34,6 +42,7 @@ public class OpportunityValidationService {
         this.interviewNoteRepository = interviewNoteRepository;
     }
 
+    @Transactional
     public ValidationWorkspaceDto getOrCreateValidation(Long opportunityId, User user) {
         Opportunity opportunity = opportunityRepository.findById(opportunityId)
                 .orElseThrow(() -> new ResourceNotFoundException("Opportunity not found"));
@@ -67,7 +76,15 @@ public class OpportunityValidationService {
         OpportunityValidation val = validationRepository.findById(existing.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Validation record not found"));
 
-        if (dto.getStage() != null) val.setStage(dto.getStage());
+        if (dto.getStage() != null) {
+            if (!VALID_STAGES.contains(dto.getStage())) {
+                throw new BadRequestException("Invalid validation stage: " + dto.getStage());
+            }
+            val.setStage(dto.getStage());
+        }
+        if (dto.getEstimatedSolutionCost() != null && dto.getEstimatedSolutionCost().compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException("Estimated solution cost cannot be negative");
+        }
         if (dto.getProblemStatement() != null) val.setProblemStatement(dto.getProblemStatement());
         if (dto.getTargetCustomerProfile() != null) val.setTargetCustomerProfile(dto.getTargetCustomerProfile());
         if (dto.getHypothesesToTest() != null) val.setHypothesesToTest(dto.getHypothesesToTest());

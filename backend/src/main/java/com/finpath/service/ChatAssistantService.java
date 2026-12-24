@@ -2,14 +2,12 @@ package com.finpath.service;
 
 import com.finpath.dto.ChatRequest;
 import com.finpath.dto.ChatResponse;
-import com.finpath.exception.BadRequestException;
+import com.finpath.security.RateLimitingService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class ChatAssistantService {
@@ -25,8 +23,16 @@ public class ChatAssistantService {
     @Value("${finpath.ai.api-key:}")
     private String apiKey;
 
-    // Simple in-memory rate limiting: max 30 requests per minute per IP key
-    private final Map<String, RequestCounter> rateLimiters = new ConcurrentHashMap<>();
+    private final RateLimitingService rateLimitingService;
+
+    public ChatAssistantService() {
+        this.rateLimitingService = new RateLimitingService();
+    }
+
+    @Autowired
+    public ChatAssistantService(RateLimitingService rateLimitingService) {
+        this.rateLimitingService = rateLimitingService != null ? rateLimitingService : new RateLimitingService();
+    }
 
     public boolean isExternalAiConfigured() {
         return apiKey != null && !apiKey.isBlank() && !"local".equalsIgnoreCase(provider);
@@ -56,19 +62,7 @@ public class ChatAssistantService {
     }
 
     private void enforceRateLimit(String clientIp) {
-        String key = clientIp != null ? clientIp : "anonymous";
-        long now = System.currentTimeMillis();
-        RequestCounter counter = rateLimiters.compute(key, (k, existing) -> {
-            if (existing == null || now - existing.windowStart > 60000) {
-                return new RequestCounter(now, 1);
-            }
-            existing.count++;
-            return existing;
-        });
-
-        if (counter.count > 30) {
-            throw new BadRequestException("Rate limit exceeded. Please wait a moment before sending another message.");
-        }
+        rateLimitingService.checkRateLimit(clientIp, "chat", 30);
     }
 
     private String generateLocalResponse(String userMsg) {
@@ -168,15 +162,5 @@ public class ChatAssistantService {
         int lastDot = ip.lastIndexOf('.');
         if (lastDot > 0) return ip.substring(0, lastDot) + ".*";
         return "client";
-    }
-
-    private static class RequestCounter {
-        long windowStart;
-        int count;
-
-        RequestCounter(long windowStart, int count) {
-            this.windowStart = windowStart;
-            this.count = count;
-        }
     }
 }

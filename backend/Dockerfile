@@ -13,7 +13,10 @@ RUN mvn -B clean package -DskipTests
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
+RUN groupadd -r finpath && useradd -r -g finpath finpath
 COPY --from=build /app/target/*.jar app.jar
+RUN chown finpath:finpath app.jar
+USER finpath
 
 EXPOSE 8080
 

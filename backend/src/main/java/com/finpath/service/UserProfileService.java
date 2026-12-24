@@ -29,7 +29,7 @@ public class UserProfileService {
         UserProfile profile = profileRepository.findByUserId(user.getId())
                 .orElseGet(() -> new UserProfile(user));
 
-        if (dto.getDisplayName() != null) profile.setDisplayName(dto.getDisplayName());
+        if (dto.getDisplayName() != null) profile.setDisplayName(dto.getDisplayName().trim());
         if (dto.getAgeRange() != null) profile.setAgeRange(dto.getAgeRange());
         if (dto.getCountry() != null) profile.setCountry(dto.getCountry());
         if (dto.getStateRegion() != null) profile.setStateRegion(dto.getStateRegion());

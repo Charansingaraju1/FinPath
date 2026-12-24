@@ -1,7 +1,5 @@
 package com.finpath.dto;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
@@ -10,15 +8,12 @@ import java.time.LocalDate;
 public class FinancialGoalDto {
     private Long id;
     private String goalType;
-
-    @NotBlank(message = "Goal title is required")
     private String title;
 
-    @NotNull(message = "Target amount is required")
     @Positive(message = "Target amount must be greater than zero")
     private BigDecimal targetAmount;
 
-    @PositiveOrZero(message = "Allocated amount cannot be negative")
+    @PositiveOrZero(message = "Current allocated amount cannot be negative")
     private BigDecimal currentAllocated;
 
     private LocalDate deadline;

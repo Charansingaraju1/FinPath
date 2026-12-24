@@ -3,12 +3,16 @@ package com.finpath.dto;
 import java.time.LocalDateTime;
 
 public class UserSettingsDto {
+    private Long id;
     private String theme;
     private Boolean emailNotifications;
     private Boolean privacyMode;
     private LocalDateTime updatedAt;
 
     public UserSettingsDto() {}
+
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
     public String getTheme() { return theme; }
     public void setTheme(String theme) { this.theme = theme; }

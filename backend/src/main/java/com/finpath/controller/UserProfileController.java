@@ -5,6 +5,7 @@ import com.finpath.dto.UserProfileDto;
 import com.finpath.entity.User;
 import com.finpath.service.AuthService;
 import com.finpath.service.UserProfileService;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -29,7 +30,7 @@ public class UserProfileController {
     }
 
     @PutMapping
-    public ResponseEntity<ApiResponse<UserProfileDto>> updateProfile(@RequestBody UserProfileDto dto, Authentication auth) {
+    public ResponseEntity<ApiResponse<UserProfileDto>> updateProfile(@Valid @RequestBody UserProfileDto dto, Authentication auth) {
         User user = authService.getUserByEmail(auth.getName());
         UserProfileDto updated = profileService.updateProfile(user, dto);
         return ResponseEntity.ok(ApiResponse.ok("Profile updated successfully", updated));

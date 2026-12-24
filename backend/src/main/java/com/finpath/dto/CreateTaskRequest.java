@@ -1,6 +1,8 @@
 package com.finpath.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
@@ -13,7 +15,11 @@ public class CreateTaskRequest {
     private Integer stageIndex = 0;
     private LocalDate dueDate;
     private String priority = "MEDIUM";
+
+    @Positive(message = "Estimated hours must be positive")
     private Double estimatedHours = 1.0;
+
+    @PositiveOrZero(message = "Estimated cost cannot be negative")
     private BigDecimal estimatedCost = BigDecimal.ZERO;
     private String successCriteria = "";
     private String dependencies = "";

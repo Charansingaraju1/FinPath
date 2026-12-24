@@ -45,10 +45,17 @@ public class FinancialGoalController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<ApiResponse<FinancialGoalDto>> updateGoal(@PathVariable Long id, @RequestBody FinancialGoalDto dto, Authentication auth) {
+    public ResponseEntity<ApiResponse<FinancialGoalDto>> updateGoal(@PathVariable Long id, @Valid @RequestBody FinancialGoalDto dto, Authentication auth) {
         User user = authService.getUserByEmail(auth.getName());
         FinancialGoalDto updated = goalService.updateGoal(id, user.getId(), dto);
         return ResponseEntity.ok(ApiResponse.ok("Goal updated successfully", updated));
+    }
+
+    @PatchMapping("/{id}/activate")
+    public ResponseEntity<ApiResponse<FinancialGoalDto>> activateGoal(@PathVariable Long id, Authentication auth) {
+        User user = authService.getUserByEmail(auth.getName());
+        FinancialGoalDto activated = goalService.activateGoal(id, user.getId());
+        return ResponseEntity.ok(ApiResponse.ok("Active goal switched", activated));
     }
 
     @DeleteMapping("/{id}")

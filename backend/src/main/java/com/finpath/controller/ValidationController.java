@@ -36,7 +36,7 @@ public class ValidationController {
     @PutMapping("/{opportunityId}")
     public ResponseEntity<ApiResponse<ValidationWorkspaceDto>> updateValidation(
             @PathVariable Long opportunityId,
-            @RequestBody ValidationWorkspaceDto dto,
+            @Valid @RequestBody ValidationWorkspaceDto dto,
             Authentication auth) {
         User user = authService.getUserByEmail(auth.getName());
         return ResponseEntity.ok(ApiResponse.ok("Validation progress saved",

@@ -2,6 +2,7 @@ package com.finpath.service;
 
 import com.finpath.dto.FinancialCalculationResult;
 import com.finpath.dto.GoalAssessmentDto;
+import com.finpath.dto.HealthScoreFactorDto;
 import com.finpath.entity.FinancialGoal;
 import com.finpath.entity.FinancialProfile;
 import org.springframework.stereotype.Service;
@@ -115,17 +116,24 @@ public class FinancialCalculationService {
         assumptions.add("No speculative investment returns or stock market gains are assumed.");
         assumptions.add("Debt repayments and essential living costs are preserved as non-negotiable baselines.");
 
-        if (goal.getDeadline() != null && goal.getDeadline().isBefore(now)) {
+        if (remainingGap.compareTo(BigDecimal.ZERO) <= 0) {
+            assessment.setStatus("ACHIEVABLE");
+            assessment.setStatusLabel("Goal Reached");
+            assessment.setExplanation("Congratulations! You have already met or exceeded your target allocated amount.");
+            recommendations.add("Maintain this reserve or allocate surplus to your next financial milestone.");
+        } else if (goal.getDeadline() != null && goal.getDeadline().isBefore(now)) {
             assessment.setStatus("UNLIKELY");
             assessment.setStatusLabel("Deadline Has Passed");
             assessment.setExplanation("The target deadline for this goal has already elapsed. Consider extending the deadline to make it realistic.");
             recommendations.add("Update the goal deadline to allow a realistic contribution schedule.");
             recommendations.add("Allocate any existing liquid savings toward closing the current gap.");
-        } else if (remainingGap.compareTo(BigDecimal.ZERO) <= 0) {
-            assessment.setStatus("ACHIEVABLE");
-            assessment.setStatusLabel("Goal Reached");
-            assessment.setExplanation("Congratulations! You have already met or exceeded your target allocated amount.");
-            recommendations.add("Maintain this reserve or allocate surplus to your next financial milestone.");
+        } else if (goal.getDeadline() != null && goal.getDeadline().isEqual(now)) {
+            assessment.setStatus("UNLIKELY");
+            assessment.setStatusLabel("Due Today");
+            assessment.setExplanation(String.format(
+                    "Your goal deadline is today with ₹%s remaining. Extending the timeline allows a realistic monthly savings cadence.",
+                    remainingGap.toPlainString()));
+            recommendations.add("Extend the goal deadline to reflect a realistic multi-month savings schedule.");
         } else if (surplus.compareTo(requiredMonthly) >= 0) {
             assessment.setStatus("ACHIEVABLE");
             assessment.setStatusLabel("Achievable Under Current Budget");
@@ -205,7 +213,147 @@ public class FinancialCalculationService {
             result.setActiveGoalAssessment(assessGoalFeasibility(profile, activeGoal, LocalDate.now()));
         }
 
+        populateHealthScore(result, profile, result.getActiveGoalAssessment());
+
         return result;
+    }
+
+    public void populateHealthScore(FinancialCalculationResult result, FinancialProfile profile, GoalAssessmentDto goalAssessment) {
+        if (profile == null || (safe(profile.getMonthlyTakeHomeIncome()).compareTo(BigDecimal.ZERO) <= 0 &&
+                safe(profile.getMonthlyEssentialExpenses()).compareTo(BigDecimal.ZERO) <= 0)) {
+            result.setHealthScore(null);
+            result.setHealthScoreCategory("NOT_ASSESSABLE");
+            result.setHealthScoreFactors(List.of(
+                    new HealthScoreFactorDto("Profile Completeness", 0, 100, "INCOMPLETE",
+                            "Please enter your income and expense details to generate your transparent Financial Health Score.")
+            ));
+            return;
+        }
+
+        BigDecimal income = safe(result.getMonthlyTakeHomeIncome());
+        BigDecimal totalExpenses = safe(result.getMonthlyTotalExpenses());
+        BigDecimal surplus = safe(result.getMonthlySurplus());
+        BigDecimal savings = safe(result.getCurrentSavings());
+        BigDecimal debt = safe(result.getMonthlyDebtRepayments());
+
+        List<HealthScoreFactorDto> factors = new ArrayList<>();
+        int totalScore = 0;
+
+        // 1. Emergency Reserve Coverage (30 pts)
+        int reserveScore;
+        String reserveStatus;
+        String reserveMsg;
+        BigDecimal monthsCoverage = BigDecimal.ZERO;
+        if (totalExpenses.compareTo(BigDecimal.ZERO) > 0) {
+            monthsCoverage = savings.divide(totalExpenses, 1, RoundingMode.HALF_UP);
+        }
+        if (monthsCoverage.compareTo(BigDecimal.valueOf(6)) >= 0) {
+            reserveScore = 30;
+            reserveStatus = "EXCELLENT";
+            reserveMsg = String.format("Strong safety reserve: covers %.1f months of living expenses (benchmark is 6+ months).", monthsCoverage.doubleValue());
+        } else if (monthsCoverage.compareTo(BigDecimal.valueOf(3)) >= 0) {
+            reserveScore = 20;
+            reserveStatus = "GOOD";
+            reserveMsg = String.format("Adequate reserve: covers %.1f months of living expenses (recommended target is 6 months).", monthsCoverage.doubleValue());
+        } else if (monthsCoverage.compareTo(BigDecimal.valueOf(1)) >= 0) {
+            reserveScore = 10;
+            reserveStatus = "FAIR";
+            reserveMsg = String.format("Minimal reserve: covers %.1f months of expenses. Building an emergency fund should be prioritized.", monthsCoverage.doubleValue());
+        } else {
+            reserveScore = 5;
+            reserveStatus = "NEEDS_ATTENTION";
+            reserveMsg = "Less than 1 month of living expenses saved. An unexpected expense could cause debt or distress.";
+        }
+        factors.add(new HealthScoreFactorDto("Emergency Reserve", reserveScore, 30, reserveStatus, reserveMsg));
+        totalScore += reserveScore;
+
+        // 2. Savings Rate / Cash Flow Surplus (30 pts)
+        int savingsScore;
+        String savingsStatus;
+        String savingsMsg;
+        BigDecimal savingsRate = BigDecimal.ZERO;
+        if (income.compareTo(BigDecimal.ZERO) > 0) {
+            savingsRate = surplus.multiply(BigDecimal.valueOf(100)).divide(income, 1, RoundingMode.HALF_UP);
+        }
+        if (savingsRate.compareTo(BigDecimal.valueOf(20)) >= 0) {
+            savingsScore = 30;
+            savingsStatus = "EXCELLENT";
+            savingsMsg = String.format("Outstanding cash flow: saving %.1f%% of net monthly income (benchmark is 20%%+).", savingsRate.doubleValue());
+        } else if (savingsRate.compareTo(BigDecimal.valueOf(10)) >= 0) {
+            savingsScore = 20;
+            savingsStatus = "GOOD";
+            savingsMsg = String.format("Solid savings rate: saving %.1f%% of monthly take-home income.", savingsRate.doubleValue());
+        } else if (savingsRate.compareTo(BigDecimal.ZERO) > 0) {
+            savingsScore = 10;
+            savingsStatus = "FAIR";
+            savingsMsg = String.format("Modest surplus: saving %.1f%% of income. Trimming small discretionary expenses can accelerate goals.", savingsRate.doubleValue());
+        } else {
+            savingsScore = 0;
+            savingsStatus = "NEEDS_ATTENTION";
+            savingsMsg = "Monthly cash flow is in deficit. Expenses exceed net income.";
+        }
+        factors.add(new HealthScoreFactorDto("Monthly Cash Flow", savingsScore, 30, savingsStatus, savingsMsg));
+        totalScore += savingsScore;
+
+        // 3. Debt Burden / DTI (25 pts)
+        int debtScore;
+        String debtStatus;
+        String debtMsg;
+        BigDecimal debtRate = BigDecimal.ZERO;
+        if (income.compareTo(BigDecimal.ZERO) > 0) {
+            debtRate = debt.multiply(BigDecimal.valueOf(100)).divide(income, 1, RoundingMode.HALF_UP);
+        }
+        if (debtRate.compareTo(BigDecimal.valueOf(15)) <= 0) {
+            debtScore = 25;
+            debtStatus = "EXCELLENT";
+            debtMsg = String.format("Low debt burden: debt commitments consume %.1f%% of net income (safe threshold is < 15%%).", debtRate.doubleValue());
+        } else if (debtRate.compareTo(BigDecimal.valueOf(35)) <= 0) {
+            debtScore = 18;
+            debtStatus = "GOOD";
+            debtMsg = String.format("Moderate debt repayments: consuming %.1f%% of net income.", debtRate.doubleValue());
+        } else if (debtRate.compareTo(BigDecimal.valueOf(50)) <= 0) {
+            debtScore = 10;
+            debtStatus = "FAIR";
+            debtMsg = String.format("Elevated debt burden: consuming %.1f%% of income. Consider targeted debt reduction.", debtRate.doubleValue());
+        } else {
+            debtScore = 0;
+            debtStatus = "NEEDS_ATTENTION";
+            debtMsg = String.format("Critical debt burden: consuming %.1f%% of net income.", debtRate.doubleValue());
+        }
+        factors.add(new HealthScoreFactorDto("Debt Burden (DTI)", debtScore, 25, debtStatus, debtMsg));
+        totalScore += debtScore;
+
+        // 4. Goal Alignment & Pacing (15 pts)
+        int goalScore;
+        String goalStatus;
+        String goalMsg;
+        if (goalAssessment != null && "ACHIEVABLE".equals(goalAssessment.getStatus())) {
+            goalScore = 15;
+            goalStatus = "EXCELLENT";
+            goalMsg = "Active financial goal is on-track under current monthly cash flow.";
+        } else if (goalAssessment != null && "POTENTIALLY_ACHIEVABLE".equals(goalAssessment.getStatus())) {
+            goalScore = 10;
+            goalStatus = "GOOD";
+            goalMsg = "Active goal is attainable with modest budget optimization or supplemental income.";
+        } else if (goalAssessment != null && "UNLIKELY".equals(goalAssessment.getStatus())) {
+            goalScore = 5;
+            goalStatus = "FAIR";
+            goalMsg = "Goal timeline is tight; extending deadline or unlocking new income streams will restore pacing.";
+        } else {
+            goalScore = 8;
+            goalStatus = "FAIR";
+            goalMsg = "No primary financial goal configured yet. Setting a clear milestone increases financial progress.";
+        }
+        factors.add(new HealthScoreFactorDto("Goal Pacing", goalScore, 15, goalStatus, goalMsg));
+        totalScore += goalScore;
+
+        result.setHealthScore(Math.min(100, Math.max(0, totalScore)));
+        if (totalScore >= 80) result.setHealthScoreCategory("EXCELLENT");
+        else if (totalScore >= 65) result.setHealthScoreCategory("GOOD");
+        else if (totalScore >= 50) result.setHealthScoreCategory("FAIR");
+        else result.setHealthScoreCategory("NEEDS_ATTENTION");
+
+        result.setHealthScoreFactors(factors);
     }
 
     private BigDecimal safe(BigDecimal value) {
